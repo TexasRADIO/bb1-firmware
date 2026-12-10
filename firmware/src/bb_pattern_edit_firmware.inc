@@ -135,7 +135,8 @@ static void bb_pe_nudge_value(int value){
  * partial timing state exists before the release edge. */
 static void bb_pe_nudge_turn(unsigned local_step,int delta){
     unsigned m=bb_face.machine;
-    if(!delta||m>=BB_RICH_DRUMS||!bb_rich_active()||bb_pe.nudge_ticket||
+    if(m<BB_RICH_DRUMS&&!bb_rich_active()){bb_pe_nudge_cancel("LOAD A RHYTHM FIRST (ALGO)");return;}   /* not "busy": say what is needed */
+    if(!delta||m>=BB_RICH_DRUMS||bb_pe.nudge_ticket||
        bb_pe.pending[0]||bb_pe.pending[1]){bb_pe_nudge_cancel(BB_TX(TX_BUSY_RETRY));return;}
     bb_phrase_view view={0};
     if(!bb_audio_phrase_view_read(&bb_sound,m,&view)||!view.valid){
@@ -256,6 +257,16 @@ static int bb_pe_publish(unsigned m,const bb_phrase_view *source,const bb_phrase
     bb_pe.pending[m]=1;bb_pe.kind[m]=(uint8_t)(push?BB_PE_KIND_EDIT:BB_PE_KIND_UNDO);
     bb_pe.applied[m]=applied;bb_pe_show(m,after);bb_say(queued);return 1;
 }
+/* 2.4: every hit of the voice on the step takes the level; one Undo entry, as any step edit. */
+static int bb_pe_level_request(unsigned m,unsigned voice,unsigned step,unsigned level){
+ if(m>=BB_RICH_DRUMS||bb_count_busy()||bb_pe.pending[0]||bb_pe.pending[1])return 0;
+ bb_phrase_view *view=&bb_rich_views[m];(void)bb_audio_phrase_view_read(&bb_sound,m,view);
+ if(!view->valid)return 0;
+ bb_pe.before=view->phrase;bb_pe.work=view->phrase;
+ if(!bb_phrase_level_set_cell(&bb_pe.work,voice,step,level))return 0;
+ if(!memcmp(&bb_pe.before,&bb_pe.work,sizeof bb_pe.work))return 1;
+ return bb_pe_publish(m,view,&bb_pe.before,&bb_pe.work,1,"LEVEL QUEUED","LEVEL APPLIED / REC+EDIT UNDO");
+}
 #if BB_WITH_STEP_CONDITIONS
 static int bb_pe_condition_request(unsigned m,unsigned voice,unsigned step,unsigned condition){
  if(m>=BB_RICH_DRUMS||bb_count_busy()||bb_pe.pending[0]||bb_pe.pending[1])return 0;
@@ -303,7 +314,7 @@ static void bb_pe_count_poll(void){
    }else{
     (void)bb_pe_push_native(&bb_pe.edit,BB_PE_ENTRY_NATIVE_STEP,status.target,status.source_ticket,
           status.source_generation,status.voice,status.step,status.old_count,status.count);
-    bb_say(BB_TX(TX_STEP_APPLIED_REC_EDIT_UNDO));
+    bb_say("");   /* the lit step is the answer */
    }
   }else bb_say(BB_TX(TX_STEP_REFUSED));
   if(bb_audio_section_ratchet_ack(&bb_sound,bb_pe.count.ticket))bb_pe.count.ticket=0;
@@ -368,7 +379,7 @@ static void bb_pe_step(unsigned key,unsigned accent){
     if(r==BB_PE_FULL){bb_say(BB_TX(TX_PATTERN_FULL_128_HITS));return;}
     if(r!=BB_PE_OK){bb_say(BB_TX(TX_STEP_REFUSED));return;}
     (void)bb_pe_publish(m,v,&bb_pe.before,&bb_pe.work,1,
-        first?BB_TX(TX_EDIT_COPY_STEP_QUEUED):BB_TX(TX_STEP_QUEUED),BB_TX(TX_STEP_APPLIED_REC_EDIT_UNDO));
+        first?BB_TX(TX_EDIT_COPY_STEP_QUEUED):"","");
 }
 /* REC+EDIT on PLAY/STEPS (BB_NAV_A_UNDO): newest edit or kept take first. */
 static void bb_pe_undo_last(void){
@@ -505,6 +516,7 @@ static int bb_pe_authoring_busy(void){return 0;}
 static int bb_pe_count_request(unsigned m,unsigned v,unsigned s,unsigned c){return bb_audio_ratchet_request(&bb_sound,m,v,s,c);}
 #if BB_WITH_STEP_CONDITIONS
 static int bb_pe_condition_request(unsigned m,unsigned v,unsigned s,unsigned c){(void)m;(void)v;(void)s;(void)c;return 0;}
+static int bb_pe_level_request(unsigned m,unsigned v,unsigned s,unsigned l){(void)m;(void)v;(void)s;(void)l;return 0;}
 #endif
 static void bb_pe_reset(void){}
 static void bb_pe_step(unsigned key,unsigned accent){(void)key;(void)accent;bb_say("SOURCE PATTERN VIEW");}

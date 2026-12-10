@@ -197,7 +197,7 @@ int bb_phrase_nudge_group_hit(const bb_phrase *p,const bb_phrase_nudges *n,
     unsigned phase=(group>>11)&3u,first=(group>>13)&1u,fill=(group>>14)&1u;
     if(first&&phase)return -1;
     uint32_t loop=first?0u:(phase?phase:4u);
-    if(!bb_phrase_condition_play(bb_phrase_condition_prepared(p,ordinal),loop,fill))return 0;
+    if(!bb_phrase_condition_play(bb_phrase_condition_prepared(p,ordinal),loop,fill,ordinal))return 0;
 #endif
     if(kind==BB_NG_FLAM&&!(event.modifiers&BB_FDM_FLAM))return 0;
     if((kind==BB_NG_RETRIGGER_1||kind==BB_NG_RETRIGGER_2)&&

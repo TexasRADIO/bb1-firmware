@@ -67,7 +67,7 @@ run(['python3',str(P/'host_prep.py'),str(B/'felucca.i'),str(B/H),str(B/'felucca_
 # host_prep appends the emulator adapter after the firmware was preprocessed.
 # Repeat the exact feature flags here so adapter-side #if branches describe
 # the same candidate instead of silently falling back to feature-off exports.
-run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w',*flags,
+run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w','-Wno-error=implicit-function-declaration','-Wno-error=int-conversion','-Wno-error=incompatible-pointer-types','-Wno-error=incompatible-function-pointer-types',*flags,
      '-x','c','-c',str(B/'felucca_emu.i'),'-o',str(B/'felucca.o')],'unity')
 pre=(B/'felucca.i').read_text();files=[]
 for unit in native['link_order']:
@@ -90,7 +90,7 @@ for f,cmd in files:
  # from the pinned target command rather than inventing an emulator variant.
  unit_defs=[x for x in cmd if x.startswith('-Ddrum909_') or
             x in ('-DBB909_EXTERNAL_PCM=1','-DBB909_EXTERNAL_TABLES=1')]
- run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w',*inc,*flags,
+ run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w','-Wno-error=implicit-function-declaration','-Wno-error=int-conversion','-Wno-error=incompatible-pointer-types','-Wno-error=incompatible-function-pointer-types',*inc,*flags,
       *unit_defs,'-c',str(f),'-o',str(B/'obj'/(f.stem+'.o'))],f.stem)
-run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w','-c',str(P/'wasm_host.c'),'-o',str(B/'whost.o')],'wasm-host')
+run(['clang','--target=wasm32','-ffreestanding','-O2','-ffp-contract=off','-w','-Wno-error=implicit-function-declaration','-Wno-error=int-conversion','-Wno-error=incompatible-pointer-types','-Wno-error=incompatible-function-pointer-types','-c',str(P/'wasm_host.c'),'-o',str(B/'whost.o')],'wasm-host')
 print('Objects compiled. Link with link.sh using wasm-ld-14; see README.md.')

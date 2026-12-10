@@ -44,7 +44,7 @@ int bb_phrase_read(const bb_phrase *p,unsigned i,bb_phrase_event *out) {
     unsigned word=p->events[i];
     bb_phrase_event e={(uint8_t)(word&31),(uint8_t)(((word>>5)&63)+1),
         (uint8_t)((word>>11)&3),(uint8_t)(word>>13)};
-    if(e.voice>=BB_PHRASE_VOICES || e.step>p->length || e.intensity>BB_FDI_UNACCENTED)return 0;
+    if(e.voice>=BB_PHRASE_VOICES || e.step>p->length || e.intensity>BB_FDI_GHOST)return 0;
     *out=e;return 1;
 }
 
@@ -148,7 +148,7 @@ int bb_phrase_condition_set_cell(bb_phrase *p,unsigned voice,unsigned step,unsig
     }
     return 1;
 }
-int bb_phrase_condition_play(unsigned condition,uint32_t loop,unsigned fill){
+int bb_phrase_condition_play(unsigned condition,uint32_t loop,unsigned fill,unsigned salt){
     fill=!!fill;
     switch(condition){
     case BB_PC_ALWAYS:return 1;
@@ -157,7 +157,43 @@ int bb_phrase_condition_play(unsigned condition,uint32_t loop,unsigned fill){
     case BB_PC_EVERY_4:return (loop&3u)==3u;
     case BB_PC_FILL:return fill;
     case BB_PC_NOT_FILL:return !fill;
+    case BB_PC_CHANCE:{uint32_t h=(loop+1u)*2654435761u+(salt+1u)*40503u;h^=h>>15;h*=2246822519u;return (int)((h>>13)&1u);}
     default:return 0;
     }
 }
 #endif
+
+/* 2.4 step level. Quietest first, so a knob turned up gets louder. */
+static const uint8_t level_intensity[BB_PL_COUNT]={BB_FDI_GHOST,BB_FDI_UNACCENTED,BB_FDI_ABSENT,BB_FDI_ACCENTED};
+unsigned bb_phrase_level_of(unsigned intensity){
+    for(unsigned i=0;i<BB_PL_COUNT;i++)if(level_intensity[i]==intensity)return i;
+    return BB_PL_COUNT;
+}
+int bb_phrase_has_ghost(const bb_phrase *p){
+    if(!p||p->count>BB_FACTORY_DRUM_EVENTS)return 0;
+    for(unsigned i=0;i<p->count;i++)if(((p->events[i]>>11)&3u)==BB_FDI_GHOST)return 1;
+    return 0;
+}
+int bb_phrase_level_cell(const bb_phrase *p,unsigned voice,unsigned step,unsigned *level){
+    if(!p||!level||!header(p->length,p->count,p->lattice,p->bars)||voice>=BB_PHRASE_VOICES||step>=p->length)return 0;
+    unsigned matches=0,first=BB_PL_COUNT,mixed=0;
+    for(unsigned i=0;i<p->count;i++){
+        unsigned word=p->events[i];
+        if((word&31u)!=voice||((word>>5)&63u)!=step)continue;
+        unsigned l=bb_phrase_level_of((word>>11)&3u);
+        if(!matches++)first=l;else if(l!=first)mixed=1;
+    }
+    if(!matches)return 0;
+    *level=first;return mixed?2:1;
+}
+int bb_phrase_level_set_cell(bb_phrase *p,unsigned voice,unsigned step,unsigned level){
+    if(!p||!header(p->length,p->count,p->lattice,p->bars)||voice>=BB_PHRASE_VOICES||
+       voice==BB_FDV_ACCENT||voice==BB_FDV_ACC||step>=p->length||level>=BB_PL_COUNT)return 0;
+    unsigned matches=0;
+    for(unsigned i=0;i<p->count;i++){
+        unsigned word=p->events[i];
+        if((word&31u)!=voice||((word>>5)&63u)!=step)continue;
+        p->events[i]=(uint16_t)((word&~(3u<<11))|((unsigned)level_intensity[level]<<11));matches++;
+    }
+    return matches!=0;
+}

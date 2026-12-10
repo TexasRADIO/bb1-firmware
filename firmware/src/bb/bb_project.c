@@ -173,6 +173,15 @@ static void mapped_part(stream *s,bb_arr_part p,const uint8_t *map){
  if(p.source==BB_ARR_WORKING)p.id=map[p.id-1u];
  part(s,&p,0);
 }
+#if BB_WITH_STEP_CONDITIONS
+/* Drum first: only a project that uses step conditions is written as version 3. Any other is the version 2
+ * that 2.3 and the browser editor read, byte for byte. */
+static unsigned conditions_used(const bb_arr_sources *s){
+ for(unsigned i=0;i<s->work_count;i++)
+  if(s->work[i].revision&&s->work[i].kind==BB_SOURCE_DRUM&&bb_phrase_condition_count(&s->work[i].data.drum.phrase))return 1;
+ return 0;
+}
+#endif
 static size_t extent(const bb_arrangement *a,const bb_arr_sources *s,size_t scene,unsigned *sections){
  size_t n=BB_PROJECT_HEADER+scene+5u*a->row_count;*sections=0;
  for(unsigned i=0;i<BB_ARR_SECTIONS;i++)if(a->sections[i].id){n+=61;(*sections)++;}
@@ -181,7 +190,7 @@ static size_t extent(const bb_arrangement *a,const bb_arr_sources *s,size_t scen
   if(s->work[i].kind==BB_SOURCE_DRUM){unsigned events=s->work[i].data.drum.phrase.count;
    n+=22u+4u+2u*events+(events+3u)/4u;
 #if BB_WITH_STEP_CONDITIONS
-   n+=1u+2u*bb_phrase_condition_count(&s->work[i].data.drum.phrase);
+   if(conditions_used(s))n+=1u+2u*bb_phrase_condition_count(&s->work[i].data.drum.phrase);
 #endif
   }else n+=22u+1u+6u*BB_STEPS;
  }
@@ -204,7 +213,7 @@ static int encode(const bb_arrangement *a,const bb_arr_sources *v,bb_project_ass
  uint32_t revision=a->revision,next=v->next_revision;unsigned refs=v->count,works=v->work_count,rows=a->row_count;
  uint8_t header[BB_PROJECT_HEADER]={0};memcpy(header,"BBP2",4);
 #if BB_WITH_STEP_CONDITIONS
- header[4]=3;
+ header[4]=conditions_used(v)?3:2;
 #else
  header[4]=2;
 #endif
@@ -227,8 +236,10 @@ static int encode(const bb_arrangement *a,const bb_arr_sources *v,bb_project_ass
   word(s,(uint32_t)q->protected_steps,4,0);word(s,(uint32_t)(q->protected_steps>>32),4,0);word(s,q->kind,1,0);
   if(q->kind==BB_SOURCE_DRUM){const bb_phrase *r=&q->data.drum.phrase;unsigned events=r->count;if(events>BB_FACTORY_DRUM_EVENTS)return BB_PROJECT_CONFLICT;word(s,r->length,1,0);word(s,events,1,0);word(s,r->lattice,1,0);word(s,r->bars,1,0);for(unsigned j=0;j<events;j++)word(s,r->events[j],2,0);bytes(s,(void*)r->ratchets,(events+3u)/4u,0);
 #if BB_WITH_STEP_CONDITIONS
+   if(header[4]>=3u){
    unsigned edits=bb_phrase_condition_count(r);word(s,edits,1,0);
    for(unsigned j=0;j<events;j++){unsigned condition=bb_phrase_condition(r,j);if(condition!=BB_PC_ALWAYS){word(s,j,1,0);word(s,condition,1,0);}}
+   }
 #endif
   }
   else{const bb_pattern_data *r=&q->data.dillo;word(s,r->length,1,0);for(unsigned j=0;j<BB_STEPS;j++){word(s,r->notes[j].note,1,0);word(s,r->notes[j].gate,1,0);word(s,r->notes[j].accent,1,0);word(s,r->notes[j].slide,1,0);word(s,r->expression[j],2,0);}}

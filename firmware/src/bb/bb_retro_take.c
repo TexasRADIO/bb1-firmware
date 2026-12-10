@@ -106,21 +106,21 @@ BB_RETRO_SMALL int bb_retro_take_observe(bb_retro_take *r, const bb_retro_owner 
 BB_RETRO_SMALL int bb_retro_take_cell(const bb_retro_owner *o,unsigned step,uint32_t phase,
                        uint32_t denominator,unsigned voice,unsigned accented,uint16_t *out) {
     if(!owner_valid(o)||!out||step>=o->length||!denominator||phase>=denominator||
-       voice>=32u||accented>1u)return BB_RETRO_INVALID;
+       voice>=32u||accented>3u)return BB_RETRO_INVALID;
     unsigned cell=(step+(phase>=denominator/2u+denominator%2u))%o->length;
-    *out=(uint16_t)(voice|(cell<<5)|((accented?2u:1u)<<11));
+    *out=(uint16_t)(voice|(cell<<5)|((accented+1u)<<11));   /* 2.4: `accented` is a strength, BB_FDI_* */
     return BB_RETRO_OK;
 }
 
 BB_RETRO_SMALL int bb_retro_take_hit(bb_retro_take *r, const bb_retro_owner *o,
                       uint16_t event) {
-    if (!r || !owner_valid(o) || !r->active || (event>>13) ||
+    if (!r || !owner_valid(o) || !r->active || (event>>14) ||
         r->current >= BB_RETRO_BANKS)
         return BB_RETRO_INVALID;
     bb_retro_bank *b = &r->bank[r->current];
-    unsigned cell=(event>>5)&63u,intensity=(event>>11)&3u;
+    unsigned cell=(event>>5)&63u,intensity=(event>>11)&7u;
     if (!b->valid || !same_loop(&b->owner, o) || cell>=o->length ||
-        !intensity)
+        !intensity || intensity>4u)
         return BB_RETRO_CHANGED;
     if (b->overflow) return BB_RETRO_OVERFLOW;
     if (b->count == BB_RETRO_CAPACITY) {

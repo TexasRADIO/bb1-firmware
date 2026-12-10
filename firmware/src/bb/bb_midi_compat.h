@@ -2,6 +2,7 @@
  * HOST REVIEW: optional main-loop adapter to EXISTING owner commands.
  * Explicit global settings; no engine/ISR/stock-sequencer access.
  * Clock mode is integer tempo-follow, NOT external phase synchronization.
+ * Song Position (2.4) moves a stopped machine; Continue then plays from there.
  * Configure/reset in main only; flush queued input and release old source keys.
  */
 #ifndef BB_MIDI_COMPAT_H
@@ -15,14 +16,18 @@ typedef struct {
     uint32_t last_us,elapsed_us;
     uint8_t primed,intervals,pending,pending_source;
     uint16_t last_bpm;
+    /* Phase hold (2.4): MIDI clocks counted, the engine's own position in clocks (the caller writes it before
+     * each plan), and the difference the two had when they were last lined up. */
+    int32_t clocks,engine,offset;uint8_t held;
     uint8_t bank_msb[BB_KEY_SOURCES][2],bank_lsb[BB_KEY_SOURCES][2];
     bb_command command; /* retry exact queued command, never recalculate from retry time */
 } bb_midi_compat_state;
 static inline void bb_midi_compat_reset(bb_midi_compat_state *s) { memset(s,0,sizeof *s); }
 static inline void bb_midi_compat_clock_reset(bb_midi_compat_state *s){
-    s->primed=s->intervals=0;s->elapsed_us=s->last_us=0;s->last_bpm=0;
+    s->primed=s->intervals=0;s->elapsed_us=s->last_us=0;s->last_bpm=0;s->held=0;
     if(s->pending&&(s->command.type==BB_CMD_TEMPO||s->command.type==BB_CMD_TRANSPORT_RESTART||
-       s->command.type==BB_CMD_TRANSPORT_RESUME||s->command.type==BB_CMD_TRANSPORT))s->pending=0;
+       s->command.type==BB_CMD_TRANSPORT_RESUME||s->command.type==BB_CMD_TRANSPORT||
+       s->command.type==BB_CMD_SONG_POSITION))s->pending=0;
 }
 static inline int bb_midi_compat_synth(unsigned n) {
     return (n==0 && BB_WITH_DILLO) || (n==1 && BB_WITH_TELEGRAM);
@@ -49,20 +54,34 @@ static inline int bb_midi_compat_plan(bb_midi_compat_state *s,const bb_midi_comp
         if(source!=c->clock_source || (c->clock_out && source==BB_KEY_USB))return 0;
         if(status!=0xf8) {
             if(!c->transport)return 0;
-            s->primed=s->intervals=0;s->elapsed_us=0;s->last_bpm=0;
+            s->primed=s->intervals=0;s->elapsed_us=0;s->last_bpm=0;s->held=0;
             out->type=status==0xfa?BB_CMD_TRANSPORT_RESTART:status==0xfb?BB_CMD_TRANSPORT_RESUME:BB_CMD_TRANSPORT;return 1;
         }
         if(!c->tempo_follow)return 0;
-        uint32_t dt=now-s->last_us;s->last_us=now;
+        uint32_t dt=now-s->last_us;s->last_us=now;s->clocks++;
         if(!s->primed || dt<1000u || dt>100000u) {
-            s->primed=1;s->intervals=0;s->elapsed_us=0;s->last_bpm=0;return 0;
+            s->primed=1;s->intervals=0;s->elapsed_us=0;s->last_bpm=0;s->held=0;return 0;
         }
         s->elapsed_us+=dt;
         if(++s->intervals<24u)return 0;
         unsigned bpm=(60000000u+s->elapsed_us/2u)/s->elapsed_us;
         s->intervals=0;s->elapsed_us=0;
-        if(bpm<30u || bpm>300u || bpm==s->last_bpm)return 0;
+        if(bpm<30u || bpm>300u)return 0;
+        /* Tempo is whole BPM, so following the measured tempo alone lets the bar slide against the clock
+         * (half a beat in two minutes at 120). Once a beat, compare where the clock is with where the engine
+         * is and lean the tempo toward the clock: one BPM for each two clock ticks of error, eight at most. */
+        {int32_t err=s->clocks-s->engine-s->offset;
+         if(!s->held||err>48||err<-48){s->offset+=err;s->held=1;err=0;}
+         err/=2;if(err>8)err=8;if(err<-8)err=-8;   /* a tick either way is left alone: a steady clock shows a steady tempo */
+         bpm=(unsigned)((int32_t)bpm+err);if(bpm<30u)bpm=30u;if(bpm>300u)bpm=300u;}
+        if(bpm==s->last_bpm)return 0;
         s->last_bpm=(uint16_t)bpm;out->type=BB_CMD_TEMPO;out->value=(uint16_t)bpm;return 1;
+    }
+    /* Song Position Pointer (2.4): sixteenths from the top, from the clock's source, when transport is followed. */
+    if(cin==3 && status==0xf2 && a<=127 && b<=127) {
+        if(source!=c->clock_source || (c->clock_out && source==BB_KEY_USB) || !c->transport)return 0;
+        s->held=0;
+        out->type=BB_CMD_SONG_POSITION;out->value=(uint16_t)(a|(b<<7));return 1;
     }
     if(a>127 || b>127 || (status>>4)!=cin || status>=0xf0)return 0;
     unsigned channel=(status&15u)+1u;
@@ -95,7 +114,7 @@ static inline int bb_midi_compat_plan(bb_midi_compat_state *s,const bb_midi_comp
             out->value=(uint16_t)(lo+((hi-lo)*b+63u)/127u);return 1;
         }
     }
-    return 0; /* no Song Position Pointer, GM bank remap or implicit THRU */
+    return 0; /* no GM bank remap or implicit THRU */
 }
 /* Consume one packet or return 0 to park it at the existing ring head.
  * Non-STOP additions leave four FIFO slots for physical playing/releases.

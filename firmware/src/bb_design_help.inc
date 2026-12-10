@@ -32,7 +32,7 @@ static int bb_design_help_input(uint32_t *pressed,uint32_t *notes) {
 #endif
         if(hm_enabled && !bb_design_home_layers) {
             hm_enter();hm_focus_page();bb_aux_apply(HM_MASTER_PAGE);
-            bb_say("STUDIO / EDIT: OPEN INSTRUMENT");
+            bb_say("BAND / EDIT: OPEN INSTRUMENT");
         } else {
             bb_face.machine=0;bb_face.requested.page=BB_DRUMS;
             bb_aux_apply(1u<<8);bb_say("BIG BEAT / FOUR GROUP LEVELS");

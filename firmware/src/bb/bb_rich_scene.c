@@ -11,6 +11,14 @@ _Static_assert(sizeof(bb_phrase)==BB_RICH_SCENE_PHRASE_BYTES,"canonical phrase w
 static int nested_known(const uint8_t *p,size_t bytes){return bytes>=4&&(!memcmp(p,"BBEX",4)||!memcmp(p,"BBSC",4)||!memcmp(p,"BBFS",4)||!memcmp(p,"BBGM",4)||!memcmp(p,"BBKS",4));}
 #define checksum(a,b) bb_crc32_record(a,b)
 static int zero(const uint8_t *p,size_t n){for(size_t i=0;i<n;i++)if(p[i])return 0;return 1;}
+#if BB_WITH_STEP_CONDITIONS
+/* A scene needs the newer record when a step carries a condition or (2.4) a ghost stroke: 2.3 knows neither,
+ * and refuses the newer record whole rather than misreading it. Any other scene stays one 2.3 reads. */
+static int newer(const bb_phrase p[2],unsigned mask){
+ for(unsigned m=0;m<2;m++)if((mask&(1u<<m))&&(bb_phrase_condition_count(&p[m])||bb_phrase_has_ghost(&p[m])))return 1;
+ return 0;
+}
+#endif
 static int has_conditions(unsigned version){return version==3u||version==5u;}
 static int has_nudges(unsigned version){return version==4u||version==5u;}
 static int canonical(const bb_phrase *p){
@@ -180,7 +188,7 @@ size_t bb_rich_scene_finish(void *out,size_t cap,size_t n,const bb_phrase p[2],u
 size_t bb_rich_scene_finish_v2(void *out,size_t cap,size_t n,const bb_phrase p[2],unsigned mask,const bb_core *core){
  if(!core)return 0;
 #if BB_WITH_STEP_CONDITIONS
- return finish(out,cap,n,p,NULL,mask,core,3);
+ return finish(out,cap,n,p,NULL,mask,core,newer(p,mask)?3:2);
 #else
  return finish(out,cap,n,p,NULL,mask,core,2);
 #endif
@@ -189,7 +197,8 @@ size_t bb_rich_scene_finish_v2(void *out,size_t cap,size_t n,const bb_phrase p[2
 size_t bb_rich_scene_finish_v4(void *out,size_t cap,size_t n,const bb_phrase p[2],const bb_phrase_nudges nudges[2],unsigned mask,const bb_core *core){
  if(!core||!nudges)return 0;
 #if BB_WITH_STEP_CONDITIONS
- return finish(out,cap,n,p,nudges,mask,core,5);
+ /* drum first: only a scene that uses conditions needs the newer record; any other stays readable by 2.3 */
+ return finish(out,cap,n,p,nudges,mask,core,newer(p,mask)?5:4);
 #else
  return finish(out,cap,n,p,nudges,mask,core,4);
 #endif

@@ -189,18 +189,18 @@ uint8_t bb_nav_bank_count(const bb_nav_state *s, uint8_t page)
 static uint8_t nav_entry_message(const bb_nav_state *s)
 {
     switch (s->page) {
-    case BB_NAV_STUDIO: return BB_NAV_MSG_STUDIO;
+    case BB_NAV_STUDIO: return BB_NAV_MSG_NONE;   /* (its own page says what EDIT does) */
     case BB_NAV_PLAY:
-        if (nav_steps(s)) return BB_NAV_MSG_PLAY_STEPS;
+        if (nav_steps(s)) return nav_is_drum(s) ? BB_NAV_MSG_NONE : BB_NAV_MSG_PLAY_STEPS;
         return nav_is_drum(s) ? BB_NAV_MSG_PLAY_PADS : BB_NAV_MSG_PLAY_KEYS;
 #if BB_WITH_USER_KITS
     case BB_NAV_KIT: return nav_build_ok(s) ? BB_NAV_MSG_KIT_BUILD : nav_is_drum(s) ? BB_NAV_MSG_KIT : BB_NAV_MSG_PRESET;
 #else
     case BB_NAV_KIT: return nav_is_drum(s) ? BB_NAV_MSG_KIT : BB_NAV_MSG_PRESET;
 #endif
-    case BB_NAV_PATTERN: return BB_NAV_MSG_PATTERN;
+    case BB_NAV_PATTERN: return nav_is_drum(s) ? BB_NAV_MSG_NONE : BB_NAV_MSG_PATTERN;
     case BB_NAV_SOUND: return bb_nav_bank_count(s, BB_NAV_SOUND) > 1 ? BB_NAV_MSG_SOUND : BB_NAV_MSG_SOUND_KNOBS;
-    case BB_NAV_FX: return BB_NAV_MSG_FX;
+    case BB_NAV_FX: return BB_NAV_MSG_NONE;   /* the five tabs are labelled on the page; a message hid them */
     case BB_NAV_SAVE: return BB_NAV_MSG_SAVE;
     case BB_NAV_EVOLVE: return s->gen_mode == BB_NAV_MODE_EUCLID ? BB_NAV_MSG_EUCLID : s->gen_mode == BB_NAV_MODE_RANDOM ?
                                BB_NAV_MSG_RANDOM : BB_NAV_MSG_EVOLVE;
@@ -284,13 +284,16 @@ static int nav_enter_play(bb_nav_state *s, bb_nav_out *o, uint8_t mode)
     s->play_keys = mode;
     changed |= nav_enter(s, o, BB_NAV_PLAY);
     if (changed) { o->message = nav_entry_message(s); s->root_wait = 0; }
+    /* Drum first: the step row is the one home of a drum machine, however it is reached. */
+    if (mode == BB_NAV_PLAY_STEPS && nav_is_drum(s) && s->home_page == BB_NAV_PLAY) { s->landing = 1; s->bank = 0; }
     return changed;
 }
 
 static int nav_go_home(bb_nav_state *s, bb_nav_out *o)
 {
     int changed;
-    if (s->home_page == BB_NAV_PLAY) changed = nav_enter_play(s, o, BB_NAV_PLAY_LIVE);
+    /* Drum first: a drum machine's home is its sixteen step keys; a synth's is its keyboard. */
+    if (s->home_page == BB_NAV_PLAY) changed = nav_enter_play(s, o, nav_is_drum(s) ? BB_NAV_PLAY_STEPS : BB_NAV_PLAY_LIVE);
     else changed = nav_enter(s, o, s->home_page);
     changed |= s->bank != 0;
     s->bank = 0;
@@ -472,9 +475,12 @@ uint8_t bb_nav_key_role(const bb_nav_state *s, uint8_t key, int rec, uint8_t *ar
         if (nav_steps(s)) {
             *arg = n;
             if (white) return BB_NAV_K_STEP;
+            /* Drum first: the eleven black keys are the instrument-select row of a TR. OCT-/OCT+ page
+             * the bars and REC held writes accents, so no black key is spent on either. */
             if (nav_is_drum(s)) {
-                if (n < 8) return BB_NAV_K_VOICE;
-                return n == 8 ? BB_NAV_K_ACCENT_HOLD : n == 9 ? BB_NAV_K_BANK_PREV : BB_NAV_K_BANK_NEXT;
+                /* REC + a drum's key mutes the group it belongs to (the firmware knows which: arg 16 + drum). */
+                if (rec) { *arg = (uint8_t)(16u + n); return BB_NAV_K_GROUP_MUTE; }
+                return BB_NAV_K_VOICE;
             }
             if (!nav_has(s, BB_NAV_F_STEP_PITCH)) return BB_NAV_K_NONE;
             *arg = (uint8_t)(NOTE_BASE + nav_semitone(key));
@@ -483,15 +489,13 @@ uint8_t bb_nav_key_role(const bb_nav_state *s, uint8_t key, int rec, uint8_t *ar
         if (!nav_is_drum(s)) return nav_keyboard(s, key, arg);
         if (white) {
             if (n < 11) { *arg = n; return BB_NAV_K_PAD; }
-            if (!nav_has(s, BB_NAV_F_FAV_KITS)) return BB_NAV_K_NONE;
+            /* Drum first: the five keys beside the pads launch the rhythm's parts (intro, mains, fills), on the bar. */
+            if (!nav_has(s, BB_NAV_F_FAV_KITS)) { *arg = (uint8_t)(n - 11); return BB_NAV_K_SECTION; }
             *arg = (uint8_t)(n - 11);
             return rec ? BB_NAV_K_KIT_SLOT_STORE : BB_NAV_K_KIT_SLOT;
         }
         if (n < 4) { *arg = n; return rec ? BB_NAV_K_GROUP_SOLO : BB_NAV_K_GROUP_MUTE; }
-        if (n == 4) {
-            if (s->landing) return BB_NAV_K_DRUM_FOCUS;
-            return nav_has(s, BB_NAV_F_FILL) ? BB_NAV_K_FILL : BB_NAV_K_NONE;
-        }
+        if (n == 4) return nav_has(s, BB_NAV_F_FILL) ? BB_NAV_K_FILL : BB_NAV_K_NONE;
         if (n == 5) return BB_NAV_K_SECTION_PREV;
         if (n == 6) return BB_NAV_K_SECTION_NEXT;
         *arg = (uint8_t)(n - 7);
@@ -586,7 +590,10 @@ static void nav_knob_roles(const bb_nav_state *s, uint8_t r[4], uint8_t idx[4])
         break;
     case BB_NAV_PLAY:
     case BB_NAV_PATTERN:
-        if (drum && s->page == BB_NAV_PLAY) {
+        if (drum && s->page == BB_NAV_PLAY && nav_steps(s) && s->instrument == BB_NAV_INSTR_DRUM && s->sound_banks < 2) {
+            /* Drum first: on the step row the knobs are the selected drum, as on a TR's own panel. */
+            r[0] = BB_NAV_R_VOICE_LEVEL; r[1] = BB_NAV_R_TUNE; r[2] = BB_NAV_R_DECAY; r[3] = BB_NAV_R_TONE;
+        } else if (drum && s->page == BB_NAV_PLAY) {
             r[0] = BB_NAV_R_GROUP_KICK; r[1] = BB_NAV_R_GROUP_SNCL;
             r[2] = BB_NAV_R_GROUP_HATS; r[3] = BB_NAV_R_GROUP_PERC;
         } else if (drum) {
@@ -664,13 +671,11 @@ void bb_nav_knobs(const bb_nav_state *s, uint8_t roles[4], const char *labels[4]
     unsigned k;
     nav_knob_roles(s, roles, idx);
     for (k = 0; k < 4; k++) labels[k] = nav_role_labels[roles[k]];
-    /* Held-step layer: microtiming owns K2, optional conditions own K3 and
-     * the retained ratchet gesture owns K4. K1 stays blank and inert until
-     * quantize has a real audio-owner implementation; never advertise the
-     * old placeholder route as a playable control. */
+    /* Held-step layer: the step's level owns K1 (2.4), microtiming K2,
+     * optional conditions K3 and the retained ratchet gesture K4. */
     if (s->step_hold && s->page == BB_NAV_PLAY && nav_steps(s) && nav_is_drum(s)) {
+        labels[0] = "LEVEL"; labels[2] = "";
 #if BB_WITH_PHRASE_NUDGE
-        labels[0] = "";
         labels[1] = "NUDGE";
 #endif
 #if BB_WITH_STEP_CONDITIONS
@@ -685,8 +690,8 @@ const char *bb_nav_mode_name(uint8_t mode) { return mode < BB_NAV_MODES ? nav_mo
 const char *bb_nav_page_name(const bb_nav_state *s)
 {
     if (s->page == BB_NAV_PLAY) {
-        if (s->landing) return nav_is_drum(s) ? "BIG BEAT" : "DILLO";
-        if (nav_is_drum(s)) return nav_steps(s) ? "DRUM STEPS" : "DRUM PADS";
+        if (s->landing && !nav_is_drum(s)) return "DILLO";
+        if (nav_is_drum(s)) return nav_steps(s) ? "BIG BEAT" : "DRUM PADS";
         if (s->instrument == BB_NAV_INSTR_DILLO)
             return nav_steps(s) ? "DILLO STEPS" : "DILLO KEYS";
         return nav_steps(s) ? "STEPS" : "PLAY";
@@ -855,7 +860,7 @@ static uint32_t nav_enc_job(const bb_nav_state *s, unsigned e, int rec)
         /* K4 changes Conductor focus without changing its own job. */
         uint32_t focus = r[k] == BB_NAV_R_CONDUCT_SCOPE ? 0u : s->focus;
         return 0x10000u | r[k] | (uint32_t)idx[k] << 8 | focus << 14 |
-               (s->page == BB_NAV_SOUND ? (uint32_t)s->voice << 17 : 0u) | (uint32_t)s->page << 22;
+               (s->page == BB_NAV_SOUND || s->page == BB_NAV_PLAY ? (uint32_t)s->voice << 17 : 0u) | (uint32_t)s->page << 22;
     }
     }
 }
@@ -936,6 +941,8 @@ uint8_t bb_nav_button_role(const bb_nav_state *s, const bb_nav_facts *f, uint8_t
         return drum ? BB_NAV_BR_NONE : BB_NAV_BR_REVERT;   /* a drum voice has no revert yet: dark, not a promise */
     case BB_NAV_B_SEQ:
         if (rec && s->page == BB_NAV_PLAY && drum) return BB_NAV_BR_RECORD;
+        /* Drum first: on the step row SEQ has nowhere to go, so held it is the fill. */
+        if (!rec && drum && s->page == BB_NAV_PLAY && nav_steps(s) && nav_has(s, BB_NAV_F_FILL)) return BB_NAV_BR_FILL;
         return rec ? BB_NAV_BR_STEP_BANK : BB_NAV_BR_STEPS;
     case BB_NAV_B_ARP: return rec ? BB_NAV_BR_LAYER : BB_NAV_BR_LIVE;
     case BB_NAV_B_EDIT:
@@ -951,7 +958,7 @@ uint8_t bb_nav_button_role(const bb_nav_state *s, const bb_nav_facts *f, uint8_t
         case BB_NAV_PATTERN: return BB_NAV_BR_CHOOSE;
         case BB_NAV_SAVE: return BB_NAV_BR_STORE;
         case BB_NAV_EVOLVE: return f && f->gen_mode != BB_NAV_MODE_EVOLVE ? BB_NAV_BR_APPLY : BB_NAV_BR_CAPTURE;
-        case BB_NAV_PLAY: return !drum && nav_steps(s) ? BB_NAV_BR_TYPE : BB_NAV_BR_NONE;
+        case BB_NAV_PLAY: return drum ? BB_NAV_BR_DECK : nav_steps(s) ? BB_NAV_BR_TYPE : BB_NAV_BR_NONE;
         default: return BB_NAV_BR_NONE;                     /* FX: white 1-5 choose the tab */
         }
     case BB_NAV_B_SCL:
@@ -1009,10 +1016,11 @@ static uint8_t nav_button_led_rule(const bb_nav_state *s, const bb_nav_facts *f,
     case BB_NAV_BR_SAVE_PAGE: return s->page == BB_NAV_SAVE ? BB_NAV_LED_LIT : BB_NAV_LED_DIM;
     case BB_NAV_BR_SOUND: return s->page == BB_NAV_SOUND ? BB_NAV_LED_LIT : BB_NAV_LED_DIM;
     case BB_NAV_BR_EVOLVE: case BB_NAV_BR_EVO_TOGGLE: return f && f->evolve_on ? BB_NAV_LED_LIT : BB_NAV_LED_DIM;
-    case BB_NAV_BR_MODE: return BB_NAV_LED_LIT;
+    case BB_NAV_BR_MODE: case BB_NAV_BR_FILL: return BB_NAV_LED_LIT;
     case BB_NAV_BR_LIVE: return s->page == BB_NAV_PLAY && !nav_steps(s) ? BB_NAV_LED_LIT : BB_NAV_LED_DIM;
     case BB_NAV_BR_STEPS: return s->page == BB_NAV_PLAY && nav_steps(s) ? BB_NAV_LED_LIT : BB_NAV_LED_DIM;
-    case BB_NAV_BR_QUICK_SAVE: case BB_NAV_BR_STORE: return nav_save_blocked(f) ? BB_NAV_LED_DARK : BB_NAV_LED_DIM;
+    /* (drum first: a save asked for while playing is taken, and done at the stop) */
+    case BB_NAV_BR_QUICK_SAVE: case BB_NAV_BR_STORE: return f && f->saving ? BB_NAV_LED_DARK : BB_NAV_LED_DIM;
     case BB_NAV_BR_SONG_EDIT:
         if (song & BB_NAV_SONG_F_DELETE) return BB_NAV_LED_BREATH;                      /* the delete waits for you */
         return (song & BB_NAV_SONG_F_ROWS) ? BB_NAV_LED_DIM : BB_NAV_LED_DARK;
@@ -1105,13 +1113,16 @@ static uint8_t nav_button_led_rule(const bb_nav_state *s, const bb_nav_facts *f,
 #if BB_WITH_STEP_CONDITIONS
 #define NAV_SHORT_STEP_CONDITIONS(X) \
  X(HX_STEP_CONDITION, "Step condition") \
+ X(HX_FILL_HELD, "Fill, while held") \
  X(HX_CONDITION_FIRST, "1 first loop") \
  X(HX_CONDITION_REPEAT, "2/4 every loop") \
  X(HX_CONDITION_FILL, "F fill ! normal")
 #else
 #define NAV_SHORT_STEP_CONDITIONS(X)
 #endif
-#define NAV_SHORT(X) NAV_SHORT_BASE(X) NAV_SHORT_FX_ANCHOR(X) NAV_SHORT_PHRASE_NUDGE(X) NAV_SHORT_STEP_CONDITIONS(X)
+#define NAV_SHORT_STEP_LEVEL(X) \
+ X(HX_STEP_LEVEL, "Step level: ghost to accent")
+#define NAV_SHORT(X) NAV_SHORT_BASE(X) NAV_SHORT_FX_ANCHOR(X) NAV_SHORT_PHRASE_NUDGE(X) NAV_SHORT_STEP_CONDITIONS(X) NAV_SHORT_STEP_LEVEL(X)
 #define NAV_HELP_ENUM(name, text) name,
 enum { NAV_SHORT(NAV_HELP_ENUM) HX_COUNT };
 #undef NAV_HELP_ENUM
@@ -1163,6 +1174,9 @@ static const bb_nav_btn_desc nav_btn_desc[BB_NAV_BUTTON_ROLES] = {
     [BB_NAV_BR_SAVE_PAGE] = {TX_H_SAVE_LOAD_SCENES, NAV_WORD(W_SAVE)}, [BB_NAV_BR_SOUND] = {TX_SOUND_CONTROLS, NAV_WORD(W_SOUND)},
     [BB_NAV_BR_EVOLVE] = {TX_H_EVOLVE_EUCLID_RANDOM, NAV_WORD(W_EVOLVE)},
     [BB_NAV_BR_LIVE] = {TX_PLAY_KEYS, NAV_WORD(W_PLAY)}, [BB_NAV_BR_STEPS] = {TX_WRITE_STEPS, NAV_WORD(W_STEPS)},
+#if BB_WITH_STEP_CONDITIONS
+    [BB_NAV_BR_FILL] = {HX(HX_FILL_HELD), NAV_WORD(W_FILL)},
+#endif
     [BB_NAV_BR_THROW] = {TX_DUB_THROW_HOLD, NAV_WORD(W_THROW)}, [BB_NAV_BR_TAP] = {TX_TAP_TEMPO_2, NAV_WORD(W_TAP)},
     [BB_NAV_BR_QUICK_SAVE] = {TX_QUICK_SAVE, NAV_WORD(W_SAVE)}, [BB_NAV_BR_REVERT] = {TX_REVERT_DILLO, NAV_WORD(W_REVERT)},
     [BB_NAV_BR_RECORD] = {TX_RECORD_DRUMS, NAV_WORD(W_RECORD)}, [BB_NAV_BR_STEP_BANK] = {TX_H_STEPS_NEXT_BANK, NAV_WORD(W_BANK)},
@@ -1184,6 +1198,7 @@ static const bb_nav_btn_desc nav_btn_desc[BB_NAV_BUTTON_ROLES] = {
     [BB_NAV_BR_SONG_EDIT] = {TX_H_CUE_OR_LOAD_THE_ROW, NAV_WORD(W_CUE)}, [BB_NAV_BR_SONG_ADD] = {HX(HX_ADD_SECTION), NAV_WORD(W_ADD)},
     [BB_NAV_BR_SONG_REC] = {HX(HX_RECORD_TAKE), NAV_WORD(W_RECORD)}, [BB_NAV_BR_GLOBALS_SAVE] = {HX(HX_SAVE_GLOBALS), NAV_WORD(W_SAVE)},
     [BB_NAV_BR_LEAVE] = {TX_BACK_ONE_LEVEL, NAV_WORD(W_BACK)}, [BB_NAV_BR_SONGS] = {HX(HX_SONG_LIST), NAV_WORD(W_SONGS)},
+    [BB_NAV_BR_DECK] = {HX(HX_DRUM_FOCUS), NAV_WORD(W_A_B)},
 };
 static const char *nav_btn_word(uint8_t role) { return role < BB_NAV_BUTTON_ROLES ? nav_words + nav_btn_desc[role].word : ""; }
 uint16_t bb_nav_button_help(uint8_t role) { return role < BB_NAV_BUTTON_ROLES ? nav_btn_desc[role].help : 0; }
@@ -1197,7 +1212,7 @@ static int nav_button(bb_nav_state *s, bb_nav_out *o, uint8_t b, int rec, const 
     uint8_t count;
     if (nav_button_led_rule(s, f, b, rec) == BB_NAV_LED_DARK) {
         /* dark: nothing happens; say why where there is a reason */
-        if (role == BB_NAV_BR_QUICK_SAVE || role == BB_NAV_BR_STORE) o->message = f->saving ? BB_NAV_MSG_WAIT : BB_NAV_MSG_STOP_FIRST;
+        if (role == BB_NAV_BR_QUICK_SAVE || role == BB_NAV_BR_STORE) o->message = BB_NAV_MSG_WAIT;
         else if (role == BB_NAV_BR_NONE && nav_page_buttons(s) &&
                  ((rec && (b == BB_NAV_B_FX || b == BB_NAV_B_GLO || (b == BB_NAV_B_ENV && nav_is_drum(s)))) ||
                   (b == BB_NAV_B_SCL && !nav_is_drum(s))))
@@ -1221,12 +1236,17 @@ static int nav_button(bb_nav_state *s, bb_nav_out *o, uint8_t b, int rec, const 
     case BB_NAV_BR_SOUND: return nav_enter(s, o, BB_NAV_SOUND);
     case BB_NAV_BR_RECORD: o->actions |= BB_NAV_A_RECORD; return 0;
     case BB_NAV_BR_STEP_BANK: o->actions |= BB_NAV_A_STEP_BANK_NEXT; return nav_enter_play(s, o, BB_NAV_PLAY_STEPS);
+    case BB_NAV_BR_FILL: return 0;
     case BB_NAV_BR_STEPS: return nav_enter_play(s, o, BB_NAV_PLAY_STEPS);
     case BB_NAV_BR_LAYER: o->actions |= BB_NAV_A_LAYER_ENABLE; return 0;
     case BB_NAV_BR_LIVE: return nav_enter_play(s, o, BB_NAV_PLAY_LIVE);
     case BB_NAV_BR_UNDO: o->actions |= BB_NAV_A_UNDO; return 0;
     case BB_NAV_BR_MUTE: o->actions |= BB_NAV_A_MUTE; return 0;
     case BB_NAV_BR_SONG: o->actions |= BB_NAV_A_HOME_AGAIN; return 0;   /* EDIT: SONG (ARP/SEQ open PLAY) */
+    case BB_NAV_BR_DECK:                                      /* the firmware trades A and B as black 5 did on the landing */
+        nav_drain(s, o, in->keys_held | in->keys);
+        nav_emit(o, BB_NAV_BLACK(5), BB_NAV_K_DRUM_FOCUS, 0, 0);
+        return 0;
     case BB_NAV_BR_SONGS:                                     /* 2.1 P3b: HOME/CONDUCT -> HOME/SONGS */
         s->bank = BB_NAV_HOME_SONGS; s->landing = 0; o->page_changed = 1;
         return 1;
@@ -1244,10 +1264,12 @@ static int nav_button(bb_nav_state *s, bb_nav_out *o, uint8_t b, int rec, const 
     case BB_NAV_BR_CHOOSE: case BB_NAV_BR_LOAD:
         if (s->page == BB_NAV_KIT) {
             o->actions |= BB_NAV_A_KIT_CONFIRM;
+            if (nav_is_drum(s) && !s->bank) o->actions |= BB_NAV_A_HOME_AGAIN;   /* drum first: as the knob at rest */
             s->q_since[0] = 0; s->q_late &= (uint8_t)~1u;      /* retry restarts the wait */
         } else {
             o->actions |= BB_NAV_A_PATTERN_CONFIRM;
             s->q_since[1] = 0; s->q_late &= (uint8_t)~2u;
+            if (s->page == BB_NAV_PATTERN && nav_is_drum(s)) return nav_go_home(s, o);
         }
         return 0;
     case BB_NAV_BR_CAPTURE: case BB_NAV_BR_APPLY: o->actions |= BB_NAV_A_EVO_CAPTURE; return 0;
@@ -1541,11 +1563,41 @@ void bb_nav_input(bb_nav_state *s, const bb_nav_in *in, bb_nav_out *o)
             }
             /* 2.1 P2: HOME from the Dillo PATCH page puts back the sound from before the audition */
             if (s->page == BB_NAV_KIT && !nav_is_drum(s)) o->actions |= BB_NAV_A_RESTORE;
-            /* HOME only ever goes back. SONG opens from EDIT on STUDIO (bb_nav_edit_label "SONG"). */
+            /* Drum first: HOME on a home is the next instrument: BIG BEAT, DILLO, the Band, and round again.
+             * The firmware moves the destination as a SELECT turn on a landing does (the step is clamped). */
+            if (s->landing && s->page == s->home_page && (!s->bank || s->page == BB_NAV_STUDIO)) {
+                bb_nav_route *r = &o->enc[BB_NAV_E_SELECT];
+                nav_drain(s, o, hold);
+                r->target = BB_NAV_TO_INSTRUMENT;
+                r->delta = (int16_t)(s->page == BB_NAV_PLAY ? 1 : -2);
+                nav_finish(s, o);
+                return;
+            }
+            /* Otherwise HOME only ever goes back. SONG opens from EDIT on STUDIO (bb_nav_edit_label "SONG"). */
             (void)nav_go_home(s, o);
             nav_drain(s, o, hold);
             nav_finish(s, o);
             return;
+        }
+    }
+
+    /* 6b. Drum first: a kit or a rhythm loads when its knob comes to rest; no confirm press. The knob
+     *     that browsed (PRESETS on KIT, ALGORITHM on PATTERN) has been still for the settle time and
+     *     the list's cursor is on something that is neither playing nor already queued. One shot:
+     *     the knob's last-move mark is cleared, so a refused load is said once, not every scan. */
+    {
+        const unsigned e = s->page == BB_NAV_KIT ? BB_NAV_E_PRESET : BB_NAV_E_ALGO;
+        const uint8_t qbit = s->page == BB_NAV_KIT ? BB_NAV_Q_KIT : BB_NAV_Q_PATTERN;
+        if (((s->page == BB_NAV_KIT && nav_is_drum(s) && !s->bank) || s->page == BB_NAV_PATTERN) &&
+            s->enc_moved[e] && !in->enc[e] && (uint32_t)((in->now_ms | 1u) - s->enc_moved[e]) >= BB_NAV_SETTLE_MS) {
+            s->enc_moved[e] = 0;
+            if (in->facts.list_cursor != NONE_IDX && in->facts.list_cursor != in->facts.list_playing &&
+                !((in->facts.queued & qbit) && in->facts.list_queued == in->facts.list_cursor))
+            {
+                o->actions |= s->page == BB_NAV_KIT ? BB_NAV_A_KIT_CONFIRM | BB_NAV_A_HOME_AGAIN : BB_NAV_A_PATTERN_CONFIRM;
+                /* A rhythm, once chosen, is shown on the step row. A kit goes on to its rhythms, as EDIT did. */
+                if (s->page == BB_NAV_PATTERN && nav_is_drum(s)) { (void)nav_go_home(s, o); nav_drain(s, o, hold); nav_finish(s, o); return; }
+            }
         }
     }
 
@@ -1577,8 +1629,9 @@ void bb_nav_input(bb_nav_state *s, const bb_nav_in *in, bb_nav_out *o)
         int16_t d;
         if ((d = enc[BB_NAV_E_SELECT]) != 0) {
             bb_nav_route *r = &o->enc[BB_NAV_E_SELECT];
-            if (rec) { r->target = BB_NAV_TO_TEMPO; r->flags = BB_NAV_RF_COALESCE; r->delta = d; }
-            else {
+            if (rec || (s->landing && s->page == BB_NAV_PLAY && nav_is_drum(s))) {   /* drum first: home's tempo knob */
+                r->target = BB_NAV_TO_TEMPO; r->flags = BB_NAV_RF_COALESCE; r->delta = d;
+            } else {
                 nav_drain(s, o, hold);      /* focus changes: nothing else this scan */
 #if BB_WITH_USER_KITS
                 if (s->page == BB_NAV_KIT && s->bank) { s->bank = BB_NAV_KIT_LIST; o->actions |= BB_NAV_A_BUILD; }
@@ -1652,11 +1705,6 @@ void bb_nav_input(bb_nav_state *s, const bb_nav_in *in, bb_nav_out *o)
                 enc[BB_NAV_E_K2]=0;s->step_hold_used=1;
             }
         }
-        else if (enc[BB_NAV_E_K1]) {
-            /* Reserved quantize slot: blank, inert and consuming. A turn must
-             * never fall through to group mix or toggle the held step. */
-            enc[BB_NAV_E_K1] = 0; s->step_hold_used = 1;
-        }
         else if (enc[BB_NAV_E_K2]) {
             bb_nav_route *r = &o->enc[BB_NAV_E_K2];
             r->target = BB_NAV_TO_NUDGE; r->role = 0; r->index = s->step_hold_arg;
@@ -1664,7 +1712,17 @@ void bb_nav_input(bb_nav_state *s, const bb_nav_in *in, bb_nav_out *o)
             enc[BB_NAV_E_K2] = 0; s->step_hold_used = 1;s->step_hold_nudge=1;
         }
 #endif
-#if BB_WITH_STEP_CONDITIONS
+        else if (enc[BB_NAV_E_K1]) {
+            /* 2.4: the held step's level. Consuming, so a turn never falls
+             * through to the group mix or toggles the held step. */
+            bb_nav_route *r = &o->enc[BB_NAV_E_K1];
+            r->target = BB_NAV_TO_LEVEL; r->role = 0; r->index = s->step_hold_arg;
+            r->flags = BB_NAV_RF_COALESCE; r->delta = enc[BB_NAV_E_K1];
+            enc[BB_NAV_E_K1] = 0; s->step_hold_used = 1;
+        }
+#if !BB_WITH_STEP_CONDITIONS
+        else if (enc[BB_NAV_E_K3]) { enc[BB_NAV_E_K3] = 0; s->step_hold_used = 1; }
+#else
         else if (enc[BB_NAV_E_K3]) {
             bb_nav_route *r = &o->enc[BB_NAV_E_K3];
             r->target = BB_NAV_TO_CONDITION; r->role = 0; r->index = s->step_hold_arg;
@@ -1807,7 +1865,11 @@ static const bb_nav_role_desc nav_role_desc[BB_NAV_KEY_ROLES] = {
     [BB_NAV_K_STEP] = {TX_STEPS_1_16, NAV_KEY_META(W_STEPS, LR_STEP)},
     [BB_NAV_K_KIT_SLOT] = {0, NAV_KEY_META(W_KITS, LR_KIT_SLOT)}, [BB_NAV_K_KIT_SLOT_STORE] = {0, NAV_KEY_META(W_STORE, LR_DIM)},
     [BB_NAV_K_GROUP_MUTE] = {HX(HX_MUTE_GROUP), NAV_KEY_META(W_MUTE, LR_AUDIBLE)}, [BB_NAV_K_GROUP_SOLO] = {HX(HX_SOLO_GROUP), NAV_KEY_META(W_SOLO, LR_SOLO)},
+#if BB_WITH_STEP_CONDITIONS
+    [BB_NAV_K_FILL] = {HX(HX_FILL_HELD), NAV_KEY_META(W_FILL, LR_FILL)},
+#else
     [BB_NAV_K_FILL] = {0, NAV_KEY_META(W_FILL, LR_FILL)},
+#endif
     [BB_NAV_K_SECTION_PREV] = {TX_H_PREVIOUS_NEXT_SECTION, NAV_KEY_META(W_SECT, LR_SECT_STEP)},
     [BB_NAV_K_SECTION_NEXT] = {TX_H_PREVIOUS_NEXT_SECTION, NAV_KEY_META(W_SECT, LR_SECT_STEP)},
     [BB_NAV_K_KILL] = {TX_H_MUTE_A_B_DILLO_ALL_DRUMS, NAV_KEY_META(W_KILL, LR_KILL)}, [BB_NAV_K_VOICE] = {TX_CHOOSE_VOICE, NAV_KEY_META(W_VOICE, LR_VOICE)},
@@ -2101,6 +2163,9 @@ unsigned bb_nav_help(const bb_nav_state *s, const bb_nav_facts *f, int rec, bb_n
         nav_help_put(&h, BB_NAV_HR_NOTE, 0, 0, 0, BB_NAV_K_STEP, 0, HX(HX_CONDITION_FILL), 0xffu, 0xffu);
     }
 #endif
+    /* 2.4 step level: a held drum step + K1 */
+    if (!rec && s->page == BB_NAV_PLAY && nav_steps(s) && drum)
+        nav_help_put(&h, BB_NAV_HR_HELD_K1, 0, 15, 0, BB_NAV_K_STEP, 0, HX(HX_STEP_LEVEL), 0xffu, 0xffu);
     /* 2.0 ratchets: a held drum step + K4 */
     if (!rec && s->page == BB_NAV_PLAY && nav_steps(s) && drum)
         nav_help_put(&h, BB_NAV_HR_HELD_K4, 0, 15, 0, BB_NAV_K_STEP, 0, TX_RATCHET_X1_X4, 0xffu, 0xffu);
@@ -2137,7 +2202,8 @@ unsigned bb_nav_help(const bb_nav_state *s, const bb_nav_facts *f, int rec, bb_n
         const uint8_t eS = (uint8_t)(BB_NAV_EX_ENCODER | BB_NAV_E_SELECT), eA = (uint8_t)(BB_NAV_EX_ENCODER | BB_NAV_E_ALGO),
                       eP = (uint8_t)(BB_NAV_EX_ENCODER | BB_NAV_E_PRESET);
         if (!rec) {
-            nav_help_put(&h, BB_NAV_HR_ENCODER, BB_NAV_E_SELECT, 0, 0, 0, 0, TX_INSTRUMENT, eS, eS);
+            nav_help_put(&h, BB_NAV_HR_ENCODER, BB_NAV_E_SELECT, 0, 0, 0, 0,
+                         drum && s->landing && s->page == BB_NAV_PLAY ? (uint16_t)HX(HX_TEMPO) : (uint16_t)TX_INSTRUMENT, eS, eS);
             nav_help_put(&h, BB_NAV_HR_ENCODER, BB_NAV_E_ALGO, 0, 0, 0, 0, TX_PATTERN, eA, eA);
 #if BB_WITH_USER_KITS
             if (s->page == BB_NAV_KIT && s->bank == BB_NAV_KIT_BUILD)

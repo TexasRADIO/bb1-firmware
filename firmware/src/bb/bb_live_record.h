@@ -45,6 +45,7 @@ int bb_live_record_wait_steps(const bb_live_record *,unsigned n,uint64_t *wait);
 /* Same overdub admission after an audio-owned clock has already resolved the
  * nearest destination cell.  Retrospective capture uses this to avoid storing
  * absolute frame stamps for a completed loop. */
+/* 2.4: the last argument is the hit's strength, BB_FDI_*: 0 normal, 1 accent, 2 soft, 3 ghost. */
 int bb_live_record_hit_cell(bb_live_record *,unsigned cell,unsigned voice,unsigned accented);
 int bb_live_record_hit(bb_live_record *,uint64_t frame,unsigned voice,unsigned accented);
 int bb_live_record_finish(bb_live_record *);

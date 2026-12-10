@@ -71,6 +71,8 @@ enum { BB_NAV_KIT_LIST, BB_NAV_KIT_BUILD, BB_NAV_KIT_SAVE_AS };
  * focus) keeps its old job until it has been still this long; detents in
  * between are dropped (SLOOP 2.8.1 FX-fade -> tempo crossover). */
 #define BB_NAV_ENC_GUARD_MS 250u
+/* Drum first: a browsed kit or rhythm loads once its knob has been still this long. */
+#define BB_NAV_SETTLE_MS 350u
 
 /* The one page variable. Only one page is ever current. */
 typedef enum {
@@ -222,6 +224,7 @@ typedef enum {
 #if BB_WITH_STEP_CONDITIONS
     BB_NAV_TO_CONDITION,   /* K3 while a rich drum step is held            */
 #endif
+    BB_NAV_TO_LEVEL,       /* 2.4: K1 while a drum step key is held: how hard the step is struck */
     BB_NAV_TO_RATCHET,     /* 2.0: K4 while a drum step key is held: .index step 0..15, .delta turns */
     BB_NAV_TO_SONG_BANK,   /* 2.1 P1: ALGORITHM on SONG ADD: the source's bank                */
     BB_NAV_TARGETS
@@ -576,6 +579,8 @@ typedef enum {
     BB_NAV_BR_HOME, BB_NAV_BR_PANIC, BB_NAV_BR_TRANSPORT, BB_NAV_BR_REC, BB_NAV_BR_RETRO_TAKE,
     BB_NAV_BR_SONG_EDIT, BB_NAV_BR_SONG_ADD, BB_NAV_BR_SONG_REC, BB_NAV_BR_GLOBALS_SAVE, BB_NAV_BR_LEAVE,
     BB_NAV_BR_SONGS,         /* 2.1 P3b: EDIT on HOME/CONDUCT opens HOME/SONGS */
+    BB_NAV_BR_DECK,          /* drum first: EDIT on the drum machine trades drum machine A and B */
+    BB_NAV_BR_FILL,          /* drum first: SEQ held on the step row is the fill (the firmware reads the hold) */
     BB_NAV_BUTTON_ROLES
 } bb_nav_button_role_t;
 /* What button b does on this page with REC up (rec = 0) or held (rec = 1); NONE = nothing (its LED is dark).
@@ -591,8 +596,8 @@ const char *bb_nav_mode_name(uint8_t mode);                /* EVOLVE / EUCLID / 
 
 /* HELP rows, generated from the tables above for the page under the overlay (rec = 1: the REC chords). */
 enum { BB_NAV_HR_KEYS, BB_NAV_HR_BUTTON, BB_NAV_HR_KNOBS, BB_NAV_HR_ENCODER,
+       BB_NAV_HR_HELD_K1, /* 2.4: a held step key + K1 (the step's level)   */
 #if BB_WITH_PHRASE_NUDGE
-       BB_NAV_HR_HELD_K1, /* optional microtiming: held step + K1 quantize */
        BB_NAV_HR_HELD_K2, /* optional microtiming: held step + K2 nudge   */
 #endif
        BB_NAV_HR_HELD_K4, /* STEPS, drums: a held step key + K4 (the ratchet) */

@@ -18,6 +18,7 @@ int bb_phrase_hit_resolve(const bb_phrase *p,const bb_phrase_controls *c,uint32_
     else if(kind>=2 && !(e.modifiers&BB_FDM_RETRIGGER_RATE))return 0;
     float velocity=e.intensity==BB_FDI_ACCENTED?1.f:D8_VEL_NORMAL;
     if(e.intensity==BB_FDI_UNACCENTED)velocity*=.62f;
+    else if(e.intensity==BB_FDI_GHOST)velocity*=.35f;   /* 2.4: about 9 dB under a normal stroke, 5 under a soft one */
     if(kind)velocity*=kind==1?.72f:.7f;
     *out=(bb_phrase_hit){e.voice,velocity};return 1;
 }

@@ -60,28 +60,24 @@ static int bb_arr_draw(void){
         const bb_arr_section *section=bb_arr_find(m,bb_record.section);
         if(!section&&c->selected<m->row_count)section=bb_arr_find(m,m->rows[c->selected].section);
         in->page_name=bb_record.target?"RECORD B":"RECORD A";in->instr=bb_record.target?BB_UI_INST_B:BB_UI_INST_A;in->instr_name=bb_record.target?"KIT B":"KIT A";
-        in->pattern_name=bb_record.pattern?BB_TX(TX_PLAYING_PATTERN):section?section->name:BB_TX(TX_SELECT_A_SECTION);in->next_name=bb_record.phase>=BB_RECORD_REVIEW?BB_TX(TX_KEEP_OR_DISCARD):"";
-        in->subtitle=bb_record.clear_undo?BB_TX(TX_CLEAR_UNDO_HISTORY_TO_KEEP):bb_record.error?bb_record.error:bb_record.phase==BB_RECORD_SETUP?BB_TX(TX_RAM_TAKE_SOURCE_GRID):
-          bb_record.phase==BB_RECORD_START?BB_TX(TX_WAITING_FOR_SOURCE_ACK):bb_record.phase==BB_RECORD_COUNT?BB_TX(TX_COUNT_IN_RECORD_NEXT_BAR):
-          bb_record.phase==BB_RECORD_LIVE?BB_TX(TX_RECORDING_ORIGINAL_KEPT):bb_record.phase==BB_RECORD_STOP?BB_TX(TX_STOPPING_TAKE_IN_RAM):
-          bb_record.pattern?BB_TX(TX_EDIT_KEEPS_AS_A_COPY):BB_TX(TX_REVIEW_TAKE_NOT_KEPT);
-        if(bb_record.pattern&&bb_record.phase==BB_RECORD_START)in->subtitle=bb_record.error?bb_record.error:BB_TX(TX_STARTING_COUNT_IN_NEXT);
-        in->title=bb_record.clear_undo?BB_TX(TX_EDIT_CLEAR_KEEP_REC_CANCEL):bb_record.phase==BB_RECORD_SETUP?BB_TX(TX_REC_STARTS_HOME_CANCELS):bb_record.phase>=BB_RECORD_REVIEW?BB_TX(TX_EDIT_KEEP_REC_DISCARD):BB_TX(TX_PADS_1_11_REC_FINISHES);
-        in->small_items=1;in->items=3;in->item[0]=BB_TX(TX_K1_TARGET_A_B_K2_START);in->item[1]=BB_TX(TX_K3_ACCENT_GRID_OVERDUB);
-        in->item[2]=bb_record.phase==BB_RECORD_SETUP?BB_TX(TX_K4_LAYER_ON_HOME_CANCEL):bb_record.phase>=BB_RECORD_REVIEW?
-          (bb_record.pattern?BB_TX(TX_REC_EDIT_UNDOES_A_KEPT_TAKE):BB_TX(TX_UNDO_AFTER_KEEP_FILE_SAVE_LATER)):BB_TX(TX_PAD_HITS_OVERDUB_NO_ERASE);
-        /* Reuse a row buffer while the recorder owns this page. The take's
-         * frozen swing is authoritative after capture begins, including .5%. */
-        unsigned record_swing=bb_record.phase>BB_RECORD_START&&bb_swing_valid(bb_record.clock.swing)?
-            bb_record.clock.swing:bb_face.requested.swing;
-        bb_arr_text(bb_arr_rows[0],sizeof bb_arr_rows[0],BB_TX(TX_K3_ACCENT_SWING));
-        {unsigned n=(unsigned)str_len(bb_arr_rows[0]);
-         if(n+5u<sizeof bb_arr_rows[0]){fmt_int(bb_arr_rows[0]+n,(int32_t)(bb_swing_x2(record_swing)/2u));
-          if(bb_swing_x2(record_swing)&1u){n=(unsigned)str_len(bb_arr_rows[0]);
-           bb_arr_text(bb_arr_rows[0]+n,sizeof bb_arr_rows[0]-n,".5");}}}
-        in->item[1]=bb_arr_rows[0];
-        if(bb_record.pattern)in->item[0]=bb_record.target?BB_TX(TX_KIT_B_NEAREST_STEP):BB_TX(TX_KIT_A_NEAREST_STEP);
-        in->cursor=BB_UI_NO;labels[0]="TARGET";labels[1]="START";labels[2]="ACCENT";labels[3]="NEW HITS";
+        /* Drum first: the recorder says three things and no more: what is being recorded, what state it is in,
+         * and the one or two controls that matter now. (2.3 listed seven lines of rules on this page.) */
+        in->pattern_name=bb_record.pattern?(bb_v3_lane_song[bb_record.target&1u][0]?bb_v3_lane_song[bb_record.target&1u]:BB_TX(TX_PLAYING_PATTERN)):
+          section?section->name:BB_TX(TX_SELECT_A_SECTION);
+        in->next_name=bb_record.phase>=BB_RECORD_REVIEW?BB_TX(TX_KEEP_OR_DISCARD):bb_record.phase==BB_RECORD_LIVE?"RECORDING":
+          bb_record.phase==BB_RECORD_SETUP?"READY":"RECORDS AT THE BAR";
+        in->subtitle=bb_record.clear_undo?BB_TX(TX_CLEAR_UNDO_HISTORY_TO_KEEP):bb_record.error?bb_record.error:"";
+        in->title="";
+        in->small_items=1;in->items=2;
+        if(bb_record.phase==BB_RECORD_SETUP){
+            in->items=3;in->item[0]=BB_TX(TX_K1_TARGET_A_B_K2_START);in->item[1]=BB_TX(TX_K3_ACCENT_GRID_OVERDUB);
+            in->item[2]=BB_TX(TX_REC_STARTS_HOME_CANCELS);
+        }else if(bb_record.phase>=BB_RECORD_REVIEW){
+            in->item[0]=bb_record.clear_undo?BB_TX(TX_EDIT_CLEAR_KEEP_REC_CANCEL):"EDIT: KEEP THE TAKE";in->item[1]="REC: THROW IT AWAY";
+        }else{
+            in->item[0]="WHITE 1-11: PLAY THE DRUMS";in->item[1]="REC: FINISH   K3: ACCENT";
+        }
+        in->cursor=BB_UI_NO;labels[0]="TARGET";labels[1]="START";labels[2]="ACCENT";labels[3]="HITS";
         values[0]=bb_record.target;values[1]=bb_record.countin;values[2]=bb_record.accent;
         values[3]=bb_record.take.take.count>=bb_record.take.before.count?bb_record.take.take.count-bb_record.take.before.count:0;
     }else

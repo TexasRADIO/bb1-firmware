@@ -84,7 +84,7 @@ footer a{color:var(--ink)}
   </ul>
   <p class="warn" id="browser-warn" hidden>This browser can't talk to the FM-1. Open this page in desktop Chrome on a computer.</p>
   __STARTING_FIRMWARE_HELP__
-  <p>Use the starting firmware versions listed above. If your version is missing from the list, check the return instructions for your current firmware. If you are running another community firmware, follow its documented return procedure first. New BB1 builds first identify with the short M-UPGRADE-compatible family ID <code>FM-1_922</code>; this installer then asks for and checks the complete numeric runtime ID before writing.</p>
+  <p>New BB1 builds first identify with the short M-UPGRADE-compatible family ID <code>FM-1_922</code>; this installer then asks for and checks the complete numeric runtime ID before writing.</p>
   <p class="small">Chrome is the release browser target. Brave has a MIDI/SysEx site-permission setting, but has not been qualified for this installer. Other browsers are not release-qualified. <a href="/fm1/install/compatibility.html">Browser checks and loader help</a>.</p>
   <p class="warn"><b>Don't unplug or power off while writing.</b> An interrupted MIDI updater and ROM recovery are different states. Read the troubleshooting steps below before retrying.</p>
 
@@ -393,7 +393,7 @@ $("go").addEventListener("click", async () => {
     } else {
       if ($("backup").checked) {
         let saved = false;
-        try { saved = await backupIfPossible(up, 1, meta.product, meta.startingProducts ?? []); }
+        try { saved = await backupIfPossible(up, 1, meta.product, meta.startingProducts ?? null); }
         catch (e) {
           if (["ambiguous", "multiplefm1", "baseline", "model", "notfound"].includes(e.code)) throw e;
           log("backup: " + e);
@@ -401,7 +401,7 @@ $("go").addEventListener("click", async () => {
         if (!saved) { say(1, "backupUnavailable", "", "error"); return; }
         if (!confirm(MSG.backupConfirm)) { say(1, "backupUnconfirmed", "", "warn"); return; }
       }
-      await up.install(image, meta.product, step, meta.startingProducts ?? [], ports.check);
+      await up.install(image, meta.product, step, meta.startingProducts ?? null, ports.check);
     }
     say(1, "done");
     // 2. the sounds, over the same USB-MIDI connection, to the firmware that was just installed

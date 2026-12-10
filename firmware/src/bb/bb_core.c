@@ -257,6 +257,14 @@ void bb_start(bb_core *c) {
     for(i=0;i<BB_SYNTHS;i++)c->synths[i].next=0;
 }
 void bb_stop(bb_core *c) { if(c)c->running=0; }
+void bb_seek(bb_core *c,unsigned sixteenths) {
+    unsigned i;
+    if(!c || c->running)return;
+    c->pending_tick=1; c->phase=0; c->ticks=sixteenths;
+    c->active_swing=c->swing;c->swing_odd=(uint8_t)(sixteenths&1u);
+    for(i=0;i<BB_MACHINES;i++)c->drums[i].next=(uint8_t)(c->drums[i].length?sixteenths%c->drums[i].length:0u);
+    for(i=0;i<BB_SYNTHS;i++)c->synths[i].next=(uint8_t)(c->synths[i].length?sixteenths%c->synths[i].length:0u);
+}
 static void tick(bb_core *c,bb_hit_fn hit,bb_note_fn note,void *ctx) {
     unsigned m,v;
     c->ticks++;

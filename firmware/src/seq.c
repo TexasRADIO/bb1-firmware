@@ -1288,7 +1288,7 @@ static void events_block(uint32_t n)
                 else
                     midi_clock_transport(status, ms);
             }
-        } else
+        } else if (status < 0xF0u)
             midi_event(st, ch, d1, d2);
     }
     if (clock_mode) {

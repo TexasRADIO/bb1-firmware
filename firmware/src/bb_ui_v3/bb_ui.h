@@ -56,7 +56,7 @@ enum { BB_UI_INST_A, BB_UI_INST_B, BB_UI_INST_DILLO };
 #if BB_WITH_STEP_CONDITIONS
 #define BB_UI_CONDITION_MIXED 0xFFu
 enum {BB_UI_CONDITION_ALWAYS,BB_UI_CONDITION_FIRST,BB_UI_CONDITION_EVERY_2,
-      BB_UI_CONDITION_EVERY_4,BB_UI_CONDITION_FILL,BB_UI_CONDITION_NOT_FILL,
+      BB_UI_CONDITION_EVERY_4,BB_UI_CONDITION_FILL,BB_UI_CONDITION_NOT_FILL,BB_UI_CONDITION_CHANCE,
       BB_UI_CONDITION_COUNT};
 #endif
 enum { BB_UI_LED_DARK, BB_UI_LED_DIM, BB_UI_LED_LIT, BB_UI_LED_BREATH };   /* = BB_NAV_LED_* */
@@ -178,6 +178,7 @@ typedef struct {
     uint8_t browser_state;   /* BB_UI_BROWSER_* for the highlighted pattern        */
     uint8_t quick_start;     /* 2.0 N7: nothing loaded yet: HOME shows the three first moves */
     uint8_t ratchet[16];     /* 2.0: STEPS, selected voice: x1..x4 per visible step (0 or 1 = none) */
+    uint8_t strike[16];      /* 2.4: STEPS, selected voice: 0 normal (or accent, see vacc), 1 soft, 2 ghost */
 #if BB_WITH_STEP_CONDITIONS
     uint8_t condition[16];   /* rich STEPS: BB_PC_*; 0 ALWAYS, 0xff mixed duplicates */
 #endif

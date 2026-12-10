@@ -6,22 +6,23 @@
 #define BB_TOP_MODE_H
 
 enum {
-    BB_TOP_CONDUCTOR,
+    /* Drum first (2.4 draft): the drum machine is the front door; the Band is at the back. */
     BB_TOP_BIG_BEAT,
     BB_TOP_DILLO,
+    BB_TOP_CONDUCTOR,
     BB_TOP_MODES
 };
 
 static inline unsigned bb_top_mode_step(unsigned mode, int delta)
 {
-    if (mode >= BB_TOP_MODES) mode = BB_TOP_CONDUCTOR;
+    if (mode >= BB_TOP_MODES) mode = BB_TOP_BIG_BEAT;
     if (delta > 0) {
         unsigned d = (unsigned)(delta > 127 ? 127 : delta);
         return mode + d >= BB_TOP_MODES ? BB_TOP_MODES - 1u : mode + d;
     }
     if (delta < 0) {
         unsigned d = (unsigned)(delta < -127 ? 127 : -delta);
-        return d > mode ? BB_TOP_CONDUCTOR : mode - d;
+        return d > mode ? 0u : mode - d;
     }
     return mode;
 }
@@ -29,9 +30,9 @@ static inline unsigned bb_top_mode_step(unsigned mode, int delta)
 static inline const char *bb_top_mode_name(unsigned mode)
 {
     static const char *const names[BB_TOP_MODES] = {
-        "RHYTHM CONDUCTOR", "BIG BEAT", "DILLO"
+        "BIG BEAT", "DILLO", "RHYTHM CONDUCTOR"
     };
-    return names[mode < BB_TOP_MODES ? mode : BB_TOP_CONDUCTOR];
+    return names[mode < BB_TOP_MODES ? mode : BB_TOP_BIG_BEAT];
 }
 
 /* Page values are supplied by the caller so this tiny policy stays usable by

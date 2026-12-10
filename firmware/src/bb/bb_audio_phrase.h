@@ -95,7 +95,7 @@ typedef struct {
     uint32_t applied,generation,edits,refusals,root;
     uint8_t valid,pending;
 } bb_phrase_view;
-typedef struct {uint8_t hits,accents,soft,flams,repeats,ratchet,mixed;} bb_phrase_cell;
+typedef struct {uint8_t hits,accents,soft,flams,repeats,ratchet,mixed,ghost;} bb_phrase_cell;
 /* 0 refused, 1 unchanged, 2 refreshed. One bounded command lock; no decoding
  * or catalogue access while held. Only a changed immutable phrase is copied. */
 int bb_audio_phrase_view_read(struct bb_audio *,unsigned,bb_phrase_view *);
@@ -176,6 +176,8 @@ void bb_audio_phrase_cancel_pending(struct bb_audio *,unsigned);
 #if BB_WITH_RICH_DRUM_RENDER
 void bb_audio_phrase_restart(struct bb_audio *,unsigned);
 void bb_audio_phrase_transport(struct bb_audio *,unsigned);
+/* 2.4, MIDI Song Position: put each stopped drum phrase where it would be `sixteenths` after Start. */
+void bb_audio_phrase_seek(struct bb_audio *,unsigned sixteenths);
 void bb_audio_phrase_legacy(struct bb_audio *,unsigned);
 int bb_audio_phrase_admit(void *,const bb_command *);
 int bb_audio_phrase_render(struct bb_audio *,unsigned,gg_state *,float *,float *,float *,unsigned,uint64_t);

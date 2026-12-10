@@ -108,7 +108,12 @@ def main(argv):
             (files / name).write_bytes(data)
     for m in ("fm1ota.js", "fm1pkg.js", "fm1backup.js", "bb1sounds.js", "backup.html", "compatibility.html"):
         shutil.copyfile(HERE / m, out / m)
-    starting_help = ""
+    # No list: any FM-1, on any starting firmware. The FM-1's own updater does the
+    # writing whatever firmware asked for it, so the page has no reason to refuse one.
+    starting_help = (
+        "<p><b>Any FM-1 can start here</b>, whatever firmware it is running now: the maker's, "
+        "an earlier BB1, The Big Beat or another community firmware.</p>"
+    )
     if "startingProducts" in meta:
         accepted = ", ".join(f"<code>{identity}</code>" for identity in meta["startingProducts"])
         starting_help = (

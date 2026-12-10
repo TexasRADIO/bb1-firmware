@@ -55,6 +55,7 @@ enum { BB_P1_FACTS, BB_P1_SYNC, BB_P1_RECORD, BB_P1_EDIT, BB_P1_ARR_KNOB, BB_P1_
 static int (*bb_nav_p1_hook)(unsigned op,unsigned a,int b) __attribute__((section(".pool")));
 static int bb_nav_p1(unsigned op,unsigned a,int b){return bb_nav_p1_hook?bb_nav_p1_hook(op,a,b):0;}
 static void bb_nav_ratchet_turn(unsigned key_step,int delta);   /* 2.0 ratchets, below */
+static void bb_nav_level_turn(unsigned key_step,int delta);     /* 2.4 step level, below */
 #if BB_WITH_STEP_CONDITIONS
 static void bb_nav_condition_turn(unsigned key_step,int delta);
 #endif
@@ -74,6 +75,7 @@ static uint8_t bb_nav_swing_x2=112;  /* swing restored by SCL (x2 units, 112 = 5
 static uint8_t bb_nav_gsolo[BB_MACHINES],bb_nav_gsolo_muted[BB_MACHINES];
 static uint8_t bb_nav_isolo,bb_nav_isolo_muted,bb_nav_isolo_unmuted,bb_nav_isolo_enabled;
 static uint8_t bb_nav_throw,bb_nav_throw_saved;
+static uint8_t bb_save_owed __attribute__((section(".pool"))),bb_save_tries __attribute__((section(".pool")));   /* slot + 1; scans left */
 #if BB_WITH_FX_ANCHOR
 static bb_fx_settings bb_nav_fx_anchor;
 static uint8_t bb_nav_fx_marked;
@@ -117,18 +119,34 @@ static unsigned bb_nav_synth(void){return BB_WITH_TELEGRAM&&bb_nav_row==3u?1u:0u
 static bb_page bb_nav_face_page(void){return bb_nav_is_drum()?BB_DRUMS:bb_nav_synth()?BB_TELEGRAM:BB_DILLO;}
 
 /* ------------------------------------------------------------ focus */
+/* The drum whose steps are on the screen: the lit key and the lit chip are always this one. With a source
+ * rhythm it is the drum its selected lane sounds, also just after a load put the selection back. */
+static unsigned bb_nav_shown_voice(void) {
+#if BB_WITH_RICH_DRUM_BROWSER
+    if(bb_nav_is_drum()&&bb_nav.page==BB_NAV_PLAY&&bb_rich_active())return bb_rich_lanes[bb_rich_voices[bb_face.machine]%17u];
+#endif
+    return bb_face.voice;
+}
 static void bb_nav_focus_apply(void) {
     bb_face.requested.page=bb_nav_face_page();
     if(bb_nav_is_drum())bb_face.machine=bb_nav_row;
     hm_focus.selected=bb_nav_row;
     unsigned instrument=bb_nav_synth()?BB_NAV_INSTR_TELEGRAM:BB_NAV_INSTR_DILLO,banks=bb_nav_synth()?2u:1u;
     if(bb_nav_is_drum()) {
-        instrument=bb_kit_family[bb_nav_row]==1?BB_NAV_INSTR_DRUM_909:BB_NAV_INSTR_DRUM;
+        instrument=BB_KIT_IS_909(bb_nav_row)?BB_NAV_INSTR_DRUM_909:BB_NAV_INSTR_DRUM;
         if(instrument==BB_NAV_INSTR_DRUM_909)banks=(bb909_control_count(bb_face.voice)+3u)/4u;
+#if BB_WITH_BROWSER && BB_SAMPLE_HOST_INTEGRATION && defined(BB_SAMPLE_HYBRID_TRIAL)
+        /* A sampled kit's drums are recordings: no tune, decay or tone to turn. The step row then keeps
+         * the four group levels on the knobs; sound_banks 2 tells bb_nav so, at no cost in memory. */
+        else {
+            bb_sample_status st;
+            if(bb_sound_pick.sample_count&&bb_audio_sample_status_layer(&bb_sound,bb_nav_row,&st)&&st.selected!=BB_SAMPLE_808_ID)banks=2u;
+        }
+#endif
     }
     bb_nav_set_instrument(&bb_nav,(uint8_t)instrument,(uint8_t)(banks?banks:1u));
     bb_nav_set_focus(&bb_nav,bb_nav_row);
-    bb_nav_set_voice(&bb_nav,bb_face.voice);
+    bb_nav_set_voice(&bb_nav,(uint8_t)bb_nav_shown_voice());
 #if BB_WITH_RETRO_TAKE
     if(bb_nav_is_drum())(void)bb_audio_retro_focus(&bb_sound,bb_face.machine);
 #endif
@@ -530,7 +548,8 @@ static void bb_nav_mode_move(int delta) {
     if(next==BB_TOP_CONDUCTOR)bb_nav_set_conduct_scope(&bb_nav,BB_NAV_CONDUCT_ALL);
     bb_nav_row=(uint8_t)bb_top_mode_row(next,bb_nav_conductor_row,bb_nav_big_beat_row,2u);
     bb_nav.home_page=(uint8_t)bb_top_mode_home(next,BB_NAV_STUDIO,BB_NAV_PLAY);
-    bb_nav.play_keys=BB_NAV_PLAY_LIVE;bb_face.bank=0;bb_nav_focus_apply();
+    bb_face.bank=0;bb_nav_focus_apply();
+    bb_nav.play_keys=bb_nav_is_drum()?BB_NAV_PLAY_STEPS:BB_NAV_PLAY_LIVE;
     /* SELECT is changing instruments, not opening a submenu.  Let the new
      * landing identify itself immediately instead of covering BIG BEAT or
      * DILLO with the generic "PADS / KEYS / SEQ" entry hint.  The same hints
@@ -902,6 +921,33 @@ static int bb_nav_confirm_pattern(bb_player *p) {
     if(result==BB_FACTORY_PATTERN_OK)bb_nav_arm_pattern(p);
     return result;
 }
+/* Drum first: a kit chosen by letting PRESETS rest keeps the rhythm that is playing. The list cursor
+ * must still be on that rhythm; the library then launches it again with the new kit (KIT QUEUED,
+ * on the bar while running). Returns 0 where that cannot be done (an 808 pattern under a sampled
+ * kit, a moved cursor, nothing playing): the caller shows the kit's rhythms, as EDIT always has. */
+static int bb_nav_kit_keep_rhythm(void) {
+    bb_player *p=bb_nav_player();
+    unsigned m=bb_face.machine;
+    if(!bb_nav_is_drum()||m>=BB_MACHINES||!bb_kit_intent[m].valid||!p->ready)return 0;
+#if BB_WITH_RICH_DRUM_BROWSER && BB_SAMPLE_HOST_INTEGRATION
+    /* A beat is already in the machine and this kit has every drum it uses: change the kit under it.
+     * The beat, and any edits made to it, stay exactly as they are. */
+    {
+        bb_sound_picker_view v;
+        unsigned cursor=bb_kit_intent[m].cursor;
+        if(bb_sound_picker_observe(&bb_sound_pick,&bb_sound,&v)&&v.queue_idle&&!v.stop_queued&&
+           cursor<64u&&(v.sample_compatible&(UINT64_C(1)<<cursor))){
+            bb_command c={0};c.type=BB_CMD_SAMPLE_KIT;c.target=(uint8_t)m;c.value=bb_kit_intent[m].id;
+            if(bb_command_push(&bb_sound.commands,&c)){bb_kit_intent[m].valid=0;bb_library_page=0;bb_dirty=1;return 1;}
+        }
+    }
+#endif
+    /* This kit cannot play the beat as it stands. A beat the player made or changed is never replaced
+     * unasked: the rhythm list opens and the choice is theirs. An untouched factory rhythm gives way to the
+     * one the kit choice lined up (itself when the kit can play it, otherwise the nearest). */
+    if(!bb_rich_active()||bb_pe_entries(&bb_pe.edit,m))return 0;
+    return bb_nav_confirm_pattern(p)==BB_FACTORY_PATTERN_OK;
+}
 /* Called only after bb_nav_kit_commit() accepted the choice. */
 static void bb_nav_arm_kit(void) {
     unsigned m=bb_face.machine;
@@ -943,6 +989,8 @@ static void bb_nav_do_actions(const bb_nav_out *o) {
     if(o->nudge_end)bb_pe_nudge_end(o->nudge_end);
 #endif
     if(a&BB_NAV_A_RESTORE)bb_audition_home(&bb_aud);
+    int kit_at_rest=(a&BB_NAV_A_KIT_CONFIRM)&&(a&BB_NAV_A_HOME_AGAIN);   /* drum first: PRESETS came to rest */
+    if(kit_at_rest)a&=~(uint32_t)BB_NAV_A_HOME_AGAIN;
     if((a&BB_NAV_A_KIT_CONFIRM)&&!bb_nav_is_drum()){a&=~(uint32_t)BB_NAV_A_KIT_CONFIRM;bb_aud_keep();}   /* 2.1 P2 */
     if((a&BB_NAV_A_HOME_AGAIN)&&!bb_cd_open_list())bb_arr_open();   /* 2.0 N4: HOME again on STUDIO opens SONG */
     /* BB1 2.3: HOME-again also resets the Conductor scope to ALL.
@@ -967,7 +1015,11 @@ static void bb_nav_do_actions(const bb_nav_out *o) {
     if(a&BB_NAV_A_UK_STORE)bb_uk_store();
     if(a&BB_NAV_A_KIT_CONFIRM){
         int user=bb_uk_list_commit();   /* -1: a machine row, as before */
-        if(user>0||(user<0&&bb_nav_kit_commit())){bb_nav_arm_kit();bb_nav_kit_chosen();}
+        if(user>0||(user<0&&bb_nav_kit_commit())){
+            bb_nav_arm_kit();
+            if(kit_at_rest&&user<0&&bb_nav_kit_keep_rhythm()){bb_nav.play_keys=BB_NAV_PLAY_STEPS;bb_nav_force_ex(bb_nav.home_page,1);bb_nav.landing=1;}
+            else bb_nav_kit_chosen();
+        }
     }
 #else
     if(a&BB_NAV_A_KIT_CONFIRM){if(bb_nav_kit_commit()){bb_nav_arm_kit();bb_nav_kit_chosen();}}
@@ -1038,7 +1090,11 @@ static void bb_nav_do_actions(const bb_nav_out *o) {
     }
 #endif
 #if BB_WITH_SESSION
-    if(a&(BB_NAV_A_SAVE_STORE|BB_NAV_A_QUICK_SAVE)){(void)bb_session_request(bb_scene_slot,0);bb_say(bb_session_message);}
+    if(a&(BB_NAV_A_SAVE_STORE|BB_NAV_A_QUICK_SAVE)){
+        /* Flash is never written under the music: a save asked for while playing is owed, and paid at the stop. */
+        if(bb_face.requested.running){bb_save_owed=(uint8_t)(bb_scene_slot+1u);bb_save_tries=255;bb_say("SAVES AT STOP");}
+        else{(void)bb_session_request(bb_scene_slot,0);bb_say(bb_session_message);}
+    }
 #endif
     if(a&BB_NAV_A_KEY_OCTAVE) {
         static char text[]="KEYS OCTAVE +0";
@@ -1076,7 +1132,12 @@ static void bb_nav_do_encoders(const bb_nav_out *o) {
             break;
         case BB_NAV_TO_TEMPO:
             bb_send(BB_CMD_TEMPO,(unsigned)bb_limit((int)bb_face.requested.bpm+bb_limit(d,-270,270),30,300));
-            if(!bb_face.rejected)bb_say(BB_TX(TX_TEMPO_REC_SELECT));
+            if(!bb_face.rejected){
+                /* the number being set, said where the eye already is */
+                static char tempo[10] __attribute__((section(".pool")));
+                memcpy(tempo,"TEMPO ",6);fmt_int(tempo+6,(int32_t)bb_face.requested.bpm);
+                bb_say(bb_nav.rec_down?BB_TX(TX_TEMPO_REC_SELECT):tempo);
+            }
             break;
         case BB_NAV_TO_SECTION: bb_nav_section_step(d);break;
         case BB_NAV_TO_KIT:
@@ -1117,7 +1178,7 @@ static void bb_nav_do_encoders(const bb_nav_out *o) {
 #if BB_WITH_RICH_DRUM_BROWSER
             if(bb_rich_active()&&bb_nav.page==BB_NAV_PLAY){bb_rich_move(bb_limit(d,-17,17));break;}
 #endif
-            bb_face.voice=(uint8_t)bb_limit((int)bb_face.voice+bb_limit(d,-11,11),0,bb_kit_family[bb_face.machine]==1?11:10);
+            bb_face.voice=(uint8_t)bb_limit((int)bb_face.voice+bb_limit(d,-11,11),0,BB_KIT_IS_909(bb_face.machine)?11:10);
             bb_nav_set_voice(&bb_nav,bb_face.voice);bb_dirty=1;
             break;
         case BB_NAV_TO_STEP_PITCH: {
@@ -1133,6 +1194,7 @@ static void bb_nav_do_encoders(const bb_nav_out *o) {
 #if BB_WITH_STEP_CONDITIONS
         case BB_NAV_TO_CONDITION: bb_nav_condition_turn(r->index,d);break;
 #endif
+        case BB_NAV_TO_LEVEL: bb_nav_level_turn(r->index,d);break;       /* 2.4: hold a drum step + K1 */
         case BB_NAV_TO_RATCHET: bb_nav_ratchet_turn(r->index,d);break;   /* 2.0: hold a drum step + K4 */
         case BB_NAV_TO_SONG_BANK: (void)bb_nav_p1(BB_P1_BANK,0,d);break;  /* 2.1 P1: ALGORITHM on SONG ADD */
         default: break;
@@ -1193,27 +1255,57 @@ static void bb_nav_ratchet_turn(unsigned key_step,int delta){
 #endif
 }
 
+/* 2.4 step level: hold a step, turn K1. "Latest wins", as a condition is: a turn of several clicks lands on the
+ * level it reached, however long the audio owner takes to admit each edit. The state is in the pool, not RAM. */
+static struct{uint8_t on,m,voice,step,want,tries;}bb_level_owed __attribute__((section(".pool")));   /* on: 1 to send, 2 sent */
+static void bb_nav_level_turn(unsigned key_step,int delta){
+ static const char *const name[BB_PL_COUNT]={"GHOST","SOFT","NORMAL","ACCENT"};
+ unsigned m=bb_face.machine,step=bb_face.bank*16u+key_step,level=BB_PL_NORMAL;
+ if(m>=BB_RICH_DRUMS||!delta)return;
+ if(!bb_rich_active()){bb_say("LOAD A RHYTHM FIRST (ALGO)");return;}
+ unsigned voice=bb_ratchet_voice();const bb_phrase_view *view=bb_rich_view(m);
+ if(!view->valid||!bb_phrase_level_cell(&view->phrase,voice,step,&level)){bb_say("NO HIT ON THIS STEP");return;}
+ if(bb_level_owed.on&&bb_level_owed.m==m&&bb_level_owed.voice==voice&&bb_level_owed.step==step)level=bb_level_owed.want;
+ unsigned want=(unsigned)bb_limit((int)level+(delta>0?1:-1),BB_PL_GHOST,BB_PL_COUNT-1);
+ if(want==level)return;
+ bb_level_owed.on=1;bb_level_owed.m=(uint8_t)m;bb_level_owed.voice=(uint8_t)voice;bb_level_owed.step=(uint8_t)step;
+ bb_level_owed.want=(uint8_t)want;bb_level_owed.tries=255;
+ bb_say(name[want]);bb_dirty=1;
+}
+static void bb_nav_level_poll(void){
+ if(bb_level_owed.on==1){
+  if(bb_pe_level_request(bb_level_owed.m,bb_level_owed.voice,bb_level_owed.step,bb_level_owed.want))bb_level_owed.on=2;
+  else if(!--bb_level_owed.tries){bb_level_owed.on=0;bb_say("LEVEL NOT SET / TRY AGAIN");}
+ }else if(bb_level_owed.on&&!bb_pe.pending[0]&&!bb_pe.pending[1])bb_level_owed.on=0;
+}
 #if BB_WITH_STEP_CONDITIONS
 static const char *bb_condition_name(unsigned condition){
- static const char *const name[BB_PC_COUNT]={"ALWAYS","FIRST","EVERY 2","EVERY 4","FILL","NOT FILL"};
+ static const char *const name[BB_PC_COUNT]={"ALWAYS","FIRST","EVERY 2","EVERY 4","FILL","NOT FILL","HALF THE TIME"};
  return condition<BB_PC_COUNT?name[condition]:"MIXED";
 }
+/* Drum first: a condition is "latest wins", as the fill is. A turn of several clicks lands on the value it
+ * reached, however long the audio owner takes to admit each edit; nothing is refused for being quick. */
+static struct{uint8_t on,m,voice,step,want,tries;}bb_cond_owed __attribute__((section(".pool")));   /* on: 1 to send, 2 sent */
 static void bb_nav_condition_turn(unsigned key_step,int delta){
  unsigned m=bb_face.machine,step=bb_face.bank*16u+key_step,condition=BB_PC_COUNT;
  if(m>=BB_RICH_DRUMS||!delta)return;
- if(!bb_rich_active()){bb_say("CONDITIONS: SOURCE PATTERNS ONLY");return;}
+ if(!bb_rich_active()){bb_say("LOAD A RHYTHM FIRST (ALGO)");return;}
  unsigned voice=bb_ratchet_voice();const bb_phrase_view *view=bb_rich_view(m);
  int state=bb_phrase_view_condition(view,voice,step,&condition);
  if(!state){bb_say("NO HIT ON THIS STEP");return;}
  if(state==2||condition>=BB_PC_COUNT)condition=BB_PC_ALWAYS;
+ if(bb_cond_owed.on&&bb_cond_owed.m==m&&bb_cond_owed.voice==voice&&bb_cond_owed.step==step)condition=bb_cond_owed.want;
  unsigned want=(unsigned)bb_limit((int)condition+(delta>0?1:-1),BB_PC_ALWAYS,BB_PC_COUNT-1);
  if(want==condition)return;
- if(bb_pe_condition_request(m,voice,step,want)){
-  static char message[32];const char *name=bb_condition_name(want);unsigned n=0;
-  while(*name&&n+1u<sizeof message)message[n++]=*name++;
-  const char *tail=" QUEUED";while(*tail&&n+1u<sizeof message)message[n++]=*tail++;
-  message[n]=0;bb_say(message);bb_dirty=1;
- }else bb_say("CONDITION NOT SET / TRY AGAIN");
+ bb_cond_owed.on=1;bb_cond_owed.m=(uint8_t)m;bb_cond_owed.voice=(uint8_t)voice;bb_cond_owed.step=(uint8_t)step;
+ bb_cond_owed.want=(uint8_t)want;bb_cond_owed.tries=255;
+ bb_say(bb_condition_name(want));bb_dirty=1;
+}
+static void bb_nav_condition_poll(void){
+ if(bb_cond_owed.on==1){
+  if(bb_pe_condition_request(bb_cond_owed.m,bb_cond_owed.voice,bb_cond_owed.step,bb_cond_owed.want))bb_cond_owed.on=2;
+  else if(!--bb_cond_owed.tries){bb_cond_owed.on=0;bb_say("CONDITION NOT SET / TRY AGAIN");}
+ }else if(bb_cond_owed.on&&!bb_pe.pending[0]&&!bb_pe.pending[1])bb_cond_owed.on=0;
 }
 static void bb_nav_fill_send(unsigned m,unsigned on){
  if(m>=BB_RICH_DRUMS)return;
@@ -1278,13 +1370,27 @@ static void bb_nav_do_keys(const bb_nav_out *o) {
             break;
         case BB_NAV_K_VOICE:
 #if BB_WITH_RICH_DRUM_BROWSER
-            if(bb_rich_active()&&bb_nav.page==BB_NAV_PLAY){bb_rich_select(arg);break;}
+            if(bb_rich_active()&&bb_nav.page==BB_NAV_PLAY){
+                /* Drum first: black key n is drum n of the kit. A source rhythm has seventeen source
+                 * lanes on those eleven drums; the key takes the drum's own lane (congas, claves and
+                 * maracas share drums and stay on REC + PRESETS). */
+                static const uint8_t first[11]={0,1,2,3,4,8,10,12,13,14,15};
+                if(arg<11u)bb_rich_select(first[arg]);
+            } else
 #endif
             bb_face.voice=(uint8_t)arg;bb_dirty=1;
+            /* Drum first: on the step row a black key is also the drum's pad, so you hear what you chose. */
+            if(!release&&bb_nav.page==BB_NAV_PLAY&&bb_face.requested.drums[bb_face.machine].enabled)
+                (void)bb_panel_drum_hit(&bb_face,&bb_sound.commands,arg,accent?127u:88u);
             break;
         case BB_NAV_K_BANK_PREV: if(bb_face.bank)bb_face.bank--;bb_dirty=1;break;
         case BB_NAV_K_BANK_NEXT: if((bb_face.bank+1u)*16u<bb_nav_length())bb_face.bank++;bb_dirty=1;break;
         case BB_NAV_K_GROUP_MUTE:
+            if(arg>=16u){   /* drum first: asked for by a drum's own key on the step row */
+                int g=gg_808_sound(bb_drum_sound_index(&bb_face.requested.drums[bb_face.machine].sound,arg-16u));
+                if(g<0||g>3)break;
+                arg=(unsigned)g;
+            }
             if(bb_nav_gsolo[bb_face.machine]){bb_nav_gsolo[bb_face.machine]=0;bb_nav_gsolo_muted[bb_face.machine]=0;}
             bb_nav_group_toggle(arg);break;
         case BB_NAV_K_GROUP_SOLO: bb_nav_group_solo(arg);break;
@@ -1392,9 +1498,9 @@ static void bb_nav_boot(void) {
 #if BB_WITH_FX_ANCHOR
     bb_nav_fx_marked = 0;
 #endif
-    bb_nav_init(&bb_nav,BB_NAV_STUDIO,HOLD_MS[settings_hold]);
-    bb_cd.welcome=1;
-    bb_nav.bank=BB_NAV_HOME_SONGS;                                                                               
+    /* Drum first: power on at drum machine A's step row. */
+    bb_nav_init(&bb_nav,BB_NAV_PLAY,HOLD_MS[settings_hold]);
+    bb_nav.play_keys=BB_NAV_PLAY_STEPS;
     bb_nav_set_features(&bb_nav,BB_NAV_FEATURES);
     memset(bb_nav_note_on,0,sizeof bb_nav_note_on);memset(bb_nav_note_owed,0,sizeof bb_nav_note_owed);
     memset(bb_nav_gsolo,0,sizeof bb_nav_gsolo);memset(bb_nav_gsolo_muted,0,sizeof bb_nav_gsolo_muted);
@@ -1402,7 +1508,7 @@ static void bb_nav_boot(void) {
     memset(bb_fill_requested,0,sizeof bb_fill_requested);memset(bb_fill_queued,0,sizeof bb_fill_queued);
 #endif
     bb_nav_isolo=bb_nav_isolo_muted=bb_nav_isolo_unmuted=bb_nav_isolo_enabled=0;bb_nav_throw=0;bb_nav_meters=0;
-    bb_nav_top_mode=BB_TOP_CONDUCTOR;bb_nav_conductor_row=bb_nav_big_beat_row=0;
+    bb_nav_top_mode=BB_TOP_BIG_BEAT;bb_nav_conductor_row=bb_nav_big_beat_row=0;
     bb_nav_row=0;bb_nav_shown_page=bb_nav_shown_row=0xFF;
     bb_nav_focus_apply();
                                                                                                    
@@ -1446,8 +1552,19 @@ static void bb_nav_scan_mode(uint32_t pressed,uint32_t notes,int count_busy) {
     in.now_ms=fm1_ms;
     bb_nav_fill_facts(&in.facts);
     bb_nav_f=in.facts;
+    /* Drum first: the lit drum on the black-key row is the drum whose steps are shown, also after a
+     * kit or rhythm load puts the selection back on the bass drum. */
+    if(bb_nav_is_drum())bb_nav_set_voice(&bb_nav,(uint8_t)bb_nav_shown_voice());
     if(count_busy)bb_nav_input_count_busy(&bb_nav,&in,&bb_nav_o);
     else bb_nav_input(&bb_nav,&in,&bb_nav_o);
+#if BB_WITH_STEP_CONDITIONS
+    /* Drum first: SEQ held on the step row is the fill (the pads keep it on black 5). */
+    if(bb_nav_is_drum()&&bb_nav.page==BB_NAV_PLAY&&bb_nav.play_keys==BB_NAV_PLAY_STEPS&&bb_face.machine<BB_RICH_DRUMS){
+        unsigned on=!bb_nav.rec_down&&(in.held&BB_NAV_BIT(BB_NAV_B_SEQ));
+        if(on&&!bb_fill_requested[bb_face.machine])bb_say("FILL");
+        bb_nav_fill_send(bb_face.machine,on);
+    }
+#endif
     /* HOME always restores the selected destination's own player. A local
      * editor may have focused another row, but that must not make BIG BEAT
      * reopen as Dillo (or vice versa). */
@@ -1456,6 +1573,9 @@ static void bb_nav_scan_mode(uint32_t pressed,uint32_t notes,int count_busy) {
         if(row!=bb_nav_row){bb_nav_row=(uint8_t)row;bb_face.bank=0;bb_nav_focus_apply();bb_dirty=1;}
     }
 #if BB_WITH_SESSION
+    if(bb_save_owed&&!bb_face.requested.running&&(bb_session_request(bb_save_owed-1u,0)||!--bb_save_tries)){
+        bb_save_owed=0;bb_say(bb_session_message);
+    }
     /* SAVE into other data (bb/bb_save_claim.h): after the refused STORE armed
      * the claim, a fresh SAVE press held 2 s on this page and slot, alone,
      * replaces the slot. bb_nav does nothing with SAVE on the SAVE page. */
@@ -1492,8 +1612,9 @@ static void bb_nav_scan_mode(uint32_t pressed,uint32_t notes,int count_busy) {
     bb_nav_do_actions(&bb_nav_o);
     bb_nav_do_encoders(&bb_nav_o);
 #if BB_WITH_STEP_CONDITIONS
-    bb_nav_fill_poll();
+    bb_nav_fill_poll();bb_nav_condition_poll();
 #endif
+    bb_nav_level_poll();
     bb_aud_poll();
     bb_cd_chord(bb_nav_keys_logical(fm1_in.notes)&0xFFFFu,fm1_ms);   /* RC3: the PERFORM chord (white keys) */
     bb_cd_poll();

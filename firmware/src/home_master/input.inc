@@ -45,7 +45,7 @@ static int hm_native_input(uint32_t pressed,uint32_t *notes) {
     delta=bb_read_encoder(EN_PRESET);
     if(delta) {
         if(bb_sound_pick_audio_failed())bb_say("AUDIO FAULT / LOAD BLOCKED");
-        else if(bb_sound_pick.pending)bb_say("SOUND REQUEST STILL PENDING");
+        else if(bb_sound_pick.pending)bb_say("WAIT: SOUND LOADING");
         else {
 #if defined(BB_TWO_DRUM_HOST_EXPERIMENT)
             st_route route;

@@ -42,7 +42,16 @@ proto = 'void host_panel_cmd(unsigned c); void host_panel_data(const void *p, un
 body('fm1_lcd_wait', ' return; ')
 body('fm1_lcd_send_cmd', ' host_panel_cmd(c); ')
 body('fm1_lcd_send_data', ' host_panel_data(p, n); ')
-open(out, 'w').write(proto + s + '\n#line 1 "harness.c"\n' + open(harness).read())
+# Test builds only (BB_EMU_TEST=<adapter.c>): the NOR flash becomes the memory behind the XIP window, so saves can be
+# written and read back, and a second adapter with test-only exports (MIDI clock in, engine counters) is appended.
+# The published emulator is built without the variable and is unchanged.
+import os
+extra = os.environ.get('BB_EMU_TEST', '')
+if extra:
+    body('fl_read_ram', ' __builtin_memcpy(dst, (const void *)(0x02000000u + off - 0x4000u), n); return 0; ')
+    body('fl_erase4k_ram', ' __builtin_memset((void *)(0x02000000u + off - 0x4000u), 0xFF, 0x1000u); if (took_us) *took_us = 0; return 0; ')
+    body('fl_write', ' { uint8_t *d = (uint8_t *)(0x02000000u + off - 0x4000u); while (n--) *d++ &= *src_ram++; } return 0; ')
+open(out, 'w').write(proto + s + '\n#line 1 "harness.c"\n' + open(harness).read() + (open(extra).read() if extra else ''))
 
 # Explicit post-reset failure injection for a separate host diagnostic artifact.
 # Production emu.c and all native builds never contain this check.

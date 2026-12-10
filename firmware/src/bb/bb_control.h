@@ -67,6 +67,7 @@ typedef enum {
 #if BB_WITH_STEP_CONDITIONS
     ,BB_CMD_DRUM_FILL /* target=rich drum machine, value=momentary fill held state */
 #endif
+    ,BB_CMD_SONG_POSITION /* 2.4, append only: value=MIDI Song Position in sixteenths, 0..16383; obeyed while stopped */
 } bb_command_type;
 /* RESTART: all payload fields zero. Audio owner resets sequence frame/phase,
  * ticks/cursors even while running, using existing START side effects. Held

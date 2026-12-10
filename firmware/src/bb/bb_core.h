@@ -116,6 +116,8 @@ int bb_set_drum_source_parameter(bb_core *,unsigned machine,unsigned sound,unsig
 int bb_recall_telegram(bb_core *, const bb_telegram_patch *);
 void bb_start(bb_core *);
 void bb_stop(bb_core *);
+/* 2.4, MIDI Song Position: while stopped, put every sequence where it would be `sixteenths` after Start. */
+void bb_seek(bb_core *,unsigned sixteenths);
 void bb_process(bb_core *, uint32_t frames, bb_hit_fn, bb_note_fn, void *context);
 void bb_process_render(bb_core *, uint32_t frames, bb_hit_fn, bb_note_fn,
                        bb_render_fn, void *context);

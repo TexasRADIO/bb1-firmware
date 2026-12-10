@@ -191,6 +191,8 @@ static int valid(const bb_command *c) {
         !c->note.note && !c->note.gate && !c->note.accent && !c->note.slide;
     case BB_CMD_TRANSPORT_RESTART:return !c->value && !c->target && !c->step && !c->voice &&
         !c->note.note && !c->note.gate && !c->note.accent && !c->note.slide;
+    case BB_CMD_SONG_POSITION:return c->value<=16383u && !c->target && !c->step && !c->voice &&
+        !c->note.note && !c->note.gate && !c->note.accent && !c->note.slide;
 #if BB_WITH_RICH_DRUM_RENDER
     case BB_CMD_DRUM_SOURCE_RATCHET:return c->target<2u&&c->step<BB_STEPS&&c->voice<22u&&c->value>=1u&&c->value<=4u;
 #endif
@@ -252,7 +254,8 @@ int bb_command_push(bb_commands *q,const bb_command *c) {
     if(c->type==BB_CMD_TRANSPORT && !c->value) {
         q->stop_pending=1;leave(q,token);return 1;
     }
-    if((c->type==BB_CMD_TRANSPORT || (c->type==BB_CMD_TRANSPORT_RESTART || c->type==BB_CMD_TRANSPORT_RESUME)) && (q->stop_pending || q->stop_inflight)) {
+    /* A Song Position behind a Stop waits for it: the position is obeyed only once stopped. */
+    if((c->type==BB_CMD_TRANSPORT || (c->type==BB_CMD_TRANSPORT_RESTART || c->type==BB_CMD_TRANSPORT_RESUME) || c->type==BB_CMD_SONG_POSITION) && (q->stop_pending || q->stop_inflight)) {
         leave(q,token);return 0;
     }
     if(q->count==BB_COMMAND_CAPACITY){leave(q,token);return 0;}
@@ -301,7 +304,7 @@ static int project_core_edit(const bb_core *s,const bb_command *c){
  case BB_CMD_NOTE_PITCH:return BB_PROJECT_SYNTH_EDIT*(s->synths[c->target].notes[c->step].note!=c->value);
  case BB_CMD_NOTE_SHIFT:{int old=s->synths[c->target].notes[c->step].note;int n=old+(int)c->value-127;
   return BB_PROJECT_SYNTH_EDIT*(old!=(n<0?0:n>127?127:n));}
- case BB_CMD_TRANSPORT:case BB_CMD_TRANSPORT_RESTART:case BB_CMD_TRANSPORT_RESUME:
+ case BB_CMD_TRANSPORT:case BB_CMD_TRANSPORT_RESTART:case BB_CMD_TRANSPORT_RESUME:case BB_CMD_SONG_POSITION:
  case BB_CMD_BAND_TOGGLE:case BB_CMD_DRUM_TRIGGER:case BB_CMD_SYNTH_KEY:
  case BB_CMD_SYNTH_RELEASE:case BB_CMD_SYNTH_SOURCE_RELEASE:case BB_CMD_SYNTH_SILENCE:
  case BB_CMD_SYNTH_TRANSPOSE:case BB_CMD_MIDI_PERFORMANCE:
@@ -339,6 +342,7 @@ static void apply(bb_core *core,bb_commands *q,const bb_command *c) {
     case BB_CMD_TRANSPORT:if(c->value)bb_start(core);else bb_stop(core);break;
     case BB_CMD_TRANSPORT_RESTART:bb_start(core);break;
     case BB_CMD_TRANSPORT_RESUME:core->running=1;break;
+    case BB_CMD_SONG_POSITION:bb_seek(core,c->value);break;
     case BB_CMD_DRUM_RATCHET: (void)bb_ratchet_set(&core->drums[c->target].steps[c->step].ratchets,c->voice,c->value);break;
     case BB_CMD_DRUM_STEP: {
         bb_drum_step *step=&core->drums[c->target].steps[c->step];
@@ -422,7 +426,7 @@ unsigned bb_apply_pending_live(bb_core *core,bb_commands *q,bb_live_command_fn l
         if(stop && ((c.type==BB_CMD_TRANSPORT && c.value) || (c.type==BB_CMD_TRANSPORT_RESTART || c.type==BB_CMD_TRANSPORT_RESUME)))continue; /* superseded START */
         /* A redundant START is not a restart: keep the current beat and any
          * phrase queued for its next quantized boundary. */
-        if(((c.type==BB_CMD_TRANSPORT && c.value) || c.type==BB_CMD_TRANSPORT_RESUME) && core->running)continue;
+        if(((c.type==BB_CMD_TRANSPORT && c.value) || c.type==BB_CMD_TRANSPORT_RESUME || c.type==BB_CMD_SONG_POSITION) && core->running)continue;
 #if BB_SAMPLE_HOST_INTEGRATION
         if(c.type!=BB_CMD_TRANSPORT && c.type!=BB_CMD_TRANSPORT_RESTART && c.type!=BB_CMD_TRANSPORT_RESUME && q->admit && !q->admit(q->admit_context,&c))continue;
 #endif
@@ -444,7 +448,7 @@ unsigned bb_apply_pending_live(bb_core *core,bb_commands *q,bb_live_command_fn l
             || c.type==BB_CMD_KIT_PHRASE
 #endif
 #endif
-            || c.type==BB_CMD_TRANSPORT || c.type==BB_CMD_TRANSPORT_RESTART || c.type==BB_CMD_TRANSPORT_RESUME || c.type==BB_CMD_SYNTH_MUTE || c.type==BB_CMD_NOTE
+            || c.type==BB_CMD_TRANSPORT || c.type==BB_CMD_TRANSPORT_RESTART || c.type==BB_CMD_TRANSPORT_RESUME || c.type==BB_CMD_SONG_POSITION || c.type==BB_CMD_SYNTH_MUTE || c.type==BB_CMD_NOTE
             || c.type==BB_CMD_SYNTH_KEY || c.type==BB_CMD_SYNTH_RELEASE
             || c.type==BB_CMD_MIDI_PERFORMANCE || c.type==BB_CMD_SYNTH_SOURCE_RELEASE || c.type==BB_CMD_SYNTH_SILENCE || c.type==BB_CMD_SYNTH_TRANSPOSE || c.type==BB_CMD_TRIO_BANK || c.type==BB_CMD_SECTION_PATTERN || c.type==BB_CMD_SECTION_CANCEL || c.type==BB_CMD_SECTION_RATCHET
 #if BB_WITH_STEP_CONDITIONS
@@ -469,7 +473,7 @@ unsigned bb_apply_pending_faulted(bb_core *core,bb_commands *q,bb_live_command_f
     for(i=0;i<n;i++) {
         bb_command c;token=enter(q);c=q->items[q->read];
         q->read=(q->read+1u)%BB_COMMAND_CAPACITY;q->count--;leave(q,token);
-        if(c.type==BB_CMD_TRANSPORT || (c.type==BB_CMD_TRANSPORT_RESTART || c.type==BB_CMD_TRANSPORT_RESUME))continue; /* START/RESTART refused; STOP applied below */
+        if(c.type==BB_CMD_TRANSPORT || (c.type==BB_CMD_TRANSPORT_RESTART || c.type==BB_CMD_TRANSPORT_RESUME) || c.type==BB_CMD_SONG_POSITION)continue; /* START/RESTART refused; STOP applied below */
         if(c.type==BB_CMD_DRUM_KIT || c.type==BB_CMD_DILLO_PATCH || c.type==BB_CMD_TELEGRAM_PATCH)continue;
 #if BB_SAMPLE_HOST_INTEGRATION
         if(q->admit && !q->admit(q->admit_context,&c))continue;

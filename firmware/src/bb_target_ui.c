@@ -353,7 +353,7 @@ static unsigned bb_drum_knob_parameter(unsigned track,unsigned knob) {
     return !bb_drum_color_page?basic[knob]:track==0?bass[knob]:track==1?snare[knob]:track==6?clap[knob]:track<=5?tom[knob]:metal[knob];
 }
 static int bb_send_drum_parameter(unsigned parameter,unsigned value) {
-    if(bb_kit_family[bb_face.machine]==1){bb_say(BB_TX(TX_909_OPEN_SOUND_PAGE));return 0;}
+    if(BB_KIT_IS_909(bb_face.machine)){bb_say(BB_TX(TX_909_OPEN_SOUND_PAGE));return 0;}
     bb_command c={0};c.type=BB_CMD_DRUM_PARAMETER;c.target=bb_face.machine;
     c.voice=bb_face.voice;c.step=(uint8_t)parameter;c.value=(uint16_t)value;bb_dirty=1;
 #if BB_WITH_RICH_DRUM_BROWSER
@@ -739,7 +739,7 @@ static bb_player *bb_library_current(void) {
     return bb_face.requested.page==BB_DRUMS?&bb_drum_library[bb_face.machine]:&bb_library[bb_selected_synth()];
 }
 static const char *bb_library_error_text(int result) {
-    return result==BB_FACTORY_PATTERN_OK?BB_TX(TX_PATTERN_REQUEST_ACCEPTED):
+    return result==BB_FACTORY_PATTERN_OK?"":
            result==BB_PLAYER_NEEDS_KIT?BB_TX(TX_KIT_VOICES_DO_NOT_MATCH):
            result==BB_PLAYER_NEEDS_TIMING?BB_TX(TX_SOURCE_TIMING_NOT_YET_SUPPORTED):
            result==BB_PLAYER_NEEDS_VOICE?BB_TX(TX_SOURCE_VOICE_NOT_YET_SUPPORTED):
@@ -1035,9 +1035,13 @@ static void bb_target_input_impl(void) {
 #if BB_WITH_SESSION
     if(bb_session_poll()) {
         if(bb_session_loaded) {
-            /* A restored scene supersedes the browsers; land on STUDIO. */
+            /* A restored scene supersedes the browsers. Drum first: land where the player lives (the step
+             * row, or the Band if that is their home), and name the kits the scene brought back: the mirror
+             * reset forgot the kit list, and the screen then called every restored kit "808". */
             bb_scene_mirror_reset();bb_session_loaded=0;
-            bb_nav_row=0;bb_nav_force(BB_NAV_STUDIO);
+            if(bb_sound_picker_enabled)(void)bb_sound_pick_open(BB_DRUMS,0);
+            bb_nav_row=0;bb_nav_force_ex(bb_nav.home_page,1);bb_nav.landing=1;
+            if(bb_nav.home_page==BB_NAV_PLAY)bb_nav.play_keys=BB_NAV_PLAY_STEPS;
         }
         bb_say(bb_session_message);
     }
@@ -2087,7 +2091,7 @@ static void bb_target_draw(void) {
         bb_kit_shelf_draw();
         cv_blit(0,120);return;
     }
-    if(bb_drum_sound_page && bb_kit_family[bb_face.machine]==1) {
+    if(bb_drum_sound_page && BB_KIT_IS_909(bb_face.machine)) {
         cv_text(9,5,&AF_M,bb_ui_voice_name(),BB_TEXT);
         for(k=0;k<4;k++) {
             int x=9+(int)k*58;unsigned p=bb_ui_909_parameter(k);
@@ -2145,7 +2149,7 @@ static void bb_target_draw(void) {
             int y=groups?78+(int)(k/6u)*21:5+(int)(k/4u)*23;
             int width=groups?35:54;
             uint16_t ink=k==bb_face.voice?BB_ORANGE:BB_TEXT;
-            unsigned family=bb_kit_family[bb_face.machine]==1?2u:(m->sound.mode[k]!=0);
+            unsigned family=BB_KIT_IS_909(bb_face.machine)?2u:(m->sound.mode[k]!=0);
             const char *name=names[family][k];
             cv_rect(x,y,width,20,BB_BG);cv_frame(x,y,width,20,ink);
             cv_text(x+(width-text_w(&AF_S,name))/2,y+6,&AF_S,name,ink);
@@ -2169,7 +2173,9 @@ static void bb_target_draw(void) {
             unsigned step=bb_face.bank*16u+k;int x=8+(int)k*14;bb_phrase_cell cell={0};
             int valid=bb_rich_cell(step,&cell);
             uint16_t ink=!valid?BB_ART:cell.accents?BB_TEXT:cell.soft==cell.hits&&cell.hits?BB_DIM:BB_ORANGE;
-            if(cell.hits)cv_rect(x,11,11,22,ink);else cv_frame(x,11,11,22,valid?BB_DIM:BB_ART);
+            /* 2.4: a step whose hits are all ghost strokes is a dim half box in its frame */
+            if(cell.hits&&cell.ghost==cell.hits){cv_frame(x,11,11,22,BB_DIM);cv_rect(x,22,11,11,BB_DIM);}
+            else if(cell.hits)cv_rect(x,11,11,22,ink);else cv_frame(x,11,11,22,valid?BB_DIM:BB_ART);
             if(cell.hits>9)cv_text(x+2,14,&AF_S,"+",BB_BG);
             else if(cell.hits>1)bb_number(x+2,14,cell.hits,&AF_S,BB_BG);
             if(cell.flams)cv_rect(x,36,11,3,RGB(60,150,255));

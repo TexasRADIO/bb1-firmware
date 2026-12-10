@@ -117,7 +117,7 @@ static unsigned bb_nav_knob_text(unsigned k,char out[16]) {
     if((p=bb_nav_drum_param(role))>=0&&bb_nav_is_drum()) {
         unsigned v=bb_nav.page==BB_NAV_SOUND?bb_drum_parameter_get(&m->sound,bb_face.voice,(unsigned)p):
             bb_visible_drum_value(&m->sound,(unsigned)p);
-        if(p==BB_DRUM_LEVEL)bb_nav_fmt_pct(out,v);else fmt_int(out,(int32_t)v);
+        fmt_int(out,(int32_t)v);   /* all four of a drum's values on one scale, in one face */
         return v>127u?127u:v;
     }
     if((p=bb_nav_synth_param(role))>=0&&!bb_nav_is_drum()) {

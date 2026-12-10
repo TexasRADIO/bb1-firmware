@@ -189,6 +189,10 @@ static void bb_midi_input(int paused,int suppressed) {
             if(!bb_command_push(&bb_sound.commands,&command))return;
         } else if(!stale){
             int program=0;
+            {   /* where the engine is, in MIDI clocks (six to a sixteenth): the phase hold in bb_midi_compat.h */
+                const bb_core *c=&bb_sound.core;uint32_t t=c->ticks,d=bb_swing_denominator(c->sample_rate,c->active_swing,c->swing_odd);
+                bb_midi_compat.engine=t?(int32_t)((t-1u)*6u+(d>=6u?c->phase/(d/6u):0u)):0;
+            }
             if(bb_midi_program_start&&!bb_midi_compat.pending){
                 bb_midi_compat_state planned=bb_midi_compat;bb_command intended;
                 if(bb_midi_compat_plan(&planned,&bb_midi_compat_config,packet,source,

@@ -92,7 +92,7 @@ int bb_phrase_index_prepare(const bb_phrase *p,uint32_t playable,bb_phrase_index
 int bb_phrase_index_hit_enabled(const bb_phrase_index *p,unsigned ordinal,uint32_t loop,unsigned fill){
     if(!p||ordinal>=p->phrase.count)return 0;
 #if BB_WITH_STEP_CONDITIONS
-    return bb_phrase_condition_play(bb_phrase_condition_prepared(&p->phrase,ordinal),loop,fill);
+    return bb_phrase_condition_play(bb_phrase_condition_prepared(&p->phrase,ordinal),loop,fill,ordinal);
 #else
     (void)loop;(void)fill;return 1;
 #endif

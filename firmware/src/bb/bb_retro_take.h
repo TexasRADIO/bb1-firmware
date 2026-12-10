@@ -38,7 +38,7 @@ typedef struct {
 } bb_retro_snapshot;
 
 typedef struct {
-    uint16_t event[BB_RETRO_CAPACITY]; /* voice5 | zero-based cell6 | accent2 */
+    uint16_t event[BB_RETRO_CAPACITY]; /* voice5 | zero-based cell6 | strength+1 in three bits (2.4) */
     bb_retro_owner owner;
     uint8_t count, valid, overflow;
 } bb_retro_bank;

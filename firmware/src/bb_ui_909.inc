@@ -11,19 +11,19 @@ static const char *bb_ui_kit_name(unsigned layer){
 #if BB_WITH_BROWSER && BB_SAMPLE_HOST_INTEGRATION && defined(BB_SAMPLE_HYBRID_TRIAL)
     bb_sample_status s;
     int ok=bb_sound_pick.sample_count&&bb_audio_sample_status_layer(&bb_sound,layer,&s);
-    return bb_ui_kit_label(bb_kit_family[layer]==1,native,bb_sound_pick.sample_names,bb_sound_pick.sample_count,
+    return bb_ui_kit_label(BB_KIT_IS_909(layer),native,bb_sound_pick.sample_names,bb_sound_pick.sample_count,
                            ok,ok?s.selected:BB_SAMPLE_808_ID,BB_SAMPLE_808_ID);
 #else
-    return bb_ui_kit_label(bb_kit_family[layer]==1,native,0,0,0,0,0);
+    return bb_ui_kit_label(BB_KIT_IS_909(layer),native,0,0,0,0,0);
 #endif
 }
 static const char *bb_ui_voice_name(void){
-    return bb_kit_family[bb_face.machine]==1?(bb_face.voice==11?BB_TX(TX_OH_NINE_OH_KIT):bb909_sequence_voice_name(bb_face.voice)):
+    return BB_KIT_IS_909(bb_face.machine)?(bb_face.voice==11?BB_TX(TX_OH_NINE_OH_KIT):bb909_sequence_voice_name(bb_face.voice)):
         bb_drum_voice_name(&bb_face.requested.drums[bb_face.machine].sound,bb_face.voice);
 }
 static int bb_ui_kit_choose(int delta){
     unsigned layer=bb_face.machine;
-    int current=bb_kit_family[layer]==1?BB_DRUM_KITS:bb_face.requested.drums[layer].kit;
+    int current=BB_KIT_IS_909(layer)?BB_DRUM_KITS:bb_face.requested.drums[layer].kit;
     int next=bb_limit(current+bb_limit(delta,-BB_DRUM_KITS,BB_DRUM_KITS),0,BB_DRUM_KITS-1);
     if(next==current)return 0;
     if(!bb_kit_switch_request(layer,next==BB_DRUM_KITS?1u:0u,next==BB_DRUM_KITS?0u:(unsigned)next)){

@@ -30,10 +30,10 @@
     "licence": "Separate distribution terms; see LICENSING.md."
   },
   "packaging": {
-    "product": "FM-1_92200231",
+    "product": "FM-1_922002400",
     "chip_key": "0x980f",
-    "app_sha256": "8b64b2645ac478e4b23eddee1de02b70c05129af4bbdda660893e2881ab26dc1",
+    "app_sha256": "06ab8f458a3fbbeea3f6ed787f4beafcf0b833fa69cf8f6cfda287e3db65b658",
     "ota_sha256": "246873886d4ba185945806269fdf02d50ab7d7e8bf041e6f03993231bbd7c38b",
-    "package_sha256": "9d37de80f0e92a40d02d9f2ccb1a806c7c7b3db4194b444d4286bd82edf48c41"
+    "package_sha256": "98f32ea9ab7cb19f5f241dd97cf61660637d2163abf3050d9b91671270948c9a"
   }
 }

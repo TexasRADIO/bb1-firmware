@@ -55,7 +55,7 @@ int bb_live_record_wait_steps(const bb_live_record *r,unsigned n,uint64_t *wait)
  *wait=(units+r->step_divisor-1u)/r->step_divisor;return BB_REC_OK;
 }
 static int hit_ready(const bb_live_record *r,unsigned voice,unsigned accent){
- if(!r||voice>=BB_PHRASE_VOICES||voice==BB_FDV_ACCENT||voice==BB_FDV_ACC||accent>1)return BB_REC_INVALID;
+ if(!r||voice>=BB_PHRASE_VOICES||voice==BB_FDV_ACCENT||voice==BB_FDV_ACC||accent>BB_FDI_GHOST)return BB_REC_INVALID;
  if(r->state!=BB_REC_ARMED&&r->state!=BB_REC_RECORDING)return BB_REC_NO_PASS;
  if(!clock_valid(r)||!valid(&r->take)||r->start_cell>=r->take.length)return BB_REC_INVALID;
  return BB_REC_OK;
@@ -65,17 +65,18 @@ static int hit_cell(bb_live_record *r,unsigned cell,unsigned voice,unsigned acce
  for(unsigned i=0;i<r->take.count;i++){
   unsigned w=r->take.events[i];
   if((w&31u)==voice&&((w>>5)&63u)==cell){
-   /* Re-striking a hit from this take with REC accents it. Original events never change: KEEP requires them
-    * byte-identical (bb_live_record_copy). */
-   if(accent&&i>=r->before.count&&((w>>11)&3u)!=BB_FDI_ACCENTED){
-    r->take.events[i]=(uint16_t)((w&~(3u<<11))|((unsigned)BB_FDI_ACCENTED<<11));r->changed=1;return BB_REC_OK;
+   /* Re-striking a hit from this take harder raises it (2.4: any level; it was accent only). Original
+    * events never change: KEEP requires them byte-identical (bb_live_record_copy). */
+   if(i>=r->before.count&&bb_phrase_level_of(accent)>bb_phrase_level_of((w>>11)&3u)){
+    r->take.events[i]=(uint16_t)((w&~(3u<<11))|(accent<<11));r->changed=1;return BB_REC_OK;
    }
    return BB_REC_DUPLICATE;
   }
  }
  if(r->take.count==BB_FACTORY_DRUM_EVENTS)return BB_REC_FULL;
- r->take.events[r->take.count++]=(uint16_t)(voice|(cell<<5)|
-     ((accent?BB_FDI_ACCENTED:BB_FDI_UNACCENTED)<<11));
+ /* 2.4: `accent` is the hit's strength (BB_FDI_*): 0 a normal stroke, 1 an accent, 2 soft, 3 ghost. A plain
+  * hit was kept as a soft one, quieter than the pad that made it. */
+ r->take.events[r->take.count++]=(uint16_t)(voice|(cell<<5)|(accent<<11));
  r->changed=1;r->state=BB_REC_RECORDING;return BB_REC_OK;
 }
 int bb_live_record_hit_cell(bb_live_record *r,unsigned cell,unsigned voice,unsigned accent){

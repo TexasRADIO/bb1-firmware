@@ -118,7 +118,7 @@ static int bb_record_read(void){
   if(result){bb_record_stop(result==BB_CAPTURE_OVERFLOW?BB_TX(TX_INPUT_OVERFLOW_TAKE_REFUSED):result==BB_CAPTURE_FAULT?"AUDIO FAULT / TAKE REFUSED":BB_TX(TX_SOURCE_CHANGED_TAKE_REFUSED));return 0;}
   if(bb_record.event.frame<bb_record.gate)continue;
   if(bb_record.phase==BB_RECORD_COUNT){bb_record.phase=BB_RECORD_LIVE;bb_dirty=1;}
-  result=bb_live_record_hit(&bb_record.take,bb_record.event.frame,bb_record.event.voice,bb_record.event.velocity==127);
+  result=bb_live_record_hit(&bb_record.take,bb_record.event.frame,bb_record.event.voice,bb_phrase_strength_of_velocity(bb_record.event.velocity));
   if(result==BB_REC_DUPLICATE)continue;
   if(result==BB_REC_PROTECTED){bb_say("PROTECTED HIT KEPT");continue;}
   if(result){bb_record_stop(result==BB_REC_FULL?BB_TX(TX_128_HITS_FULL_TAKE_REFUSED):BB_TX(TX_RECORD_EVENT_REFUSED));return 0;}

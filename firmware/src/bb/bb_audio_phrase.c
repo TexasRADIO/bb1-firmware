@@ -206,7 +206,7 @@ int bb_phrase_view_cell(const bb_phrase_view *view,unsigned voice,unsigned step,
   unsigned count=bb_phrase_ratchet_count(&view->phrase,i);
   if(!cell.hits)cell.ratchet=(uint8_t)count;else if(cell.ratchet!=count)cell.mixed=1;
   cell.hits++;cell.accents+=event.intensity==BB_FDI_ACCENTED;
-  cell.soft+=event.intensity==BB_FDI_UNACCENTED;
+  cell.soft+=event.intensity==BB_FDI_UNACCENTED;cell.ghost+=event.intensity==BB_FDI_GHOST;
   cell.flams+=!!(event.modifiers&BB_FDM_FLAM);
   cell.repeats+=!!(event.modifiers&BB_FDM_RETRIGGER_RATE);
  }

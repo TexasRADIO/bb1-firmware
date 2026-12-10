@@ -541,7 +541,7 @@ function loop(t) {
     let guard = 0;
     while (guard++ < 12) {
       let target = 0.12;
-      if (x.emu_top_mode() === 1 && x.emu_nav_landing()) {
+      if (x.emu_top_mode() === 0 && x.emu_nav_landing()) {
         if (!x.emu_running()) target = 0.072;
         else if (t >= livePadBufferUntil) target = 0.088;
       }
@@ -562,7 +562,7 @@ function loop(t) {
 function drawLights() {
   syncScopeHint(document.getElementById("k4-hint"), x);
   const landing = !!x.emu_nav_landing();
-  const drumLanding = x.emu_top_mode() === 1 && landing;
+  const drumLanding = x.emu_top_mode() === 0 && landing;
   const drumsShortcutText = drumLanding ? "Big Beat pads open" : "Open drum pads";
   const drumsShortcutDisabled = drumLanding || !landing || !!pendingTurns[0];
   if (openDrums.textContent !== drumsShortcutText) openDrums.textContent = drumsShortcutText;
@@ -849,7 +849,7 @@ function syncPadNames(firmware, showDrums, sectionSet = 0, stepBank = 0) {
 const padRepeats = new Uint8Array(11);
 let pressedPads = 0, repeatDeck = -1;
 function drumPadDeck() {
-  return x.emu_top_mode() === 1 && x.emu_nav_landing() ? x.emu_focus_row() : -1;
+  return x.emu_top_mode() === 0 && x.emu_nav_landing() ? x.emu_focus_row() : -1;
 }
 function clearPadRepeats() {
   if (repeatDeck < 0) return;
@@ -957,7 +957,7 @@ window.addEventListener("keydown", ev => {
   }
   if (k === "ArrowUp") { ev.preventDefault(); (ev.shiftKey ? window.turn0 : window.turn1)(1); return; }
   if (k === "ArrowDown") { ev.preventDefault(); (ev.shiftKey ? window.turn0 : window.turn1)(-1); return; }
-  if (ev.shiftKey && x?.emu_top_mode() === 0 && x.emu_nav_landing() &&
+  if (ev.shiftKey && x?.emu_top_mode() === 2 && x.emu_nav_landing() &&
       (k === "ArrowLeft" || k === "ArrowRight")) {
     ev.preventDefault();
     window.turn6(k === "ArrowRight" ? 1 : -1);
@@ -1415,7 +1415,7 @@ combinePanel.querySelector("form").addEventListener("submit", event => {
 
 function syncScopeHint(hint, firmware) {
   let label = "see screen";
-  if (firmware.emu_top_mode() === 0 && firmware.emu_nav_landing()) {
+  if (firmware.emu_top_mode() === 2 && firmware.emu_nav_landing()) {
     const scope = firmware.emu_conduct_scope();
     label = ["scope: all three", "REC target: Kit A", "REC target: Kit B", "REC target: Dillo"][scope] ?? "scope";
   }
@@ -1729,9 +1729,9 @@ phoneVolume.addEventListener('input', () => setMasterLevel(Number(phoneVolume.va
 openDrums.addEventListener("click", () => {
   if (!x?.emu_nav_landing() || pendingTurns[0]) return;
   const mode = x.emu_top_mode();
-  if (mode === 1) return;
+  if (mode === 0) return;
   revealPhonePads = phoneLayout.matches;
-  window.turn0(1 - mode); // Normal SELECT detent from either neighboring instrument.
+  window.turn0(-mode); // BIG BEAT is the first destination: SELECT back from DILLO or the Conductor.
 });
 
 /* The FM-1's own sound library (the file the installer writes), placed where the firmware reads it before start-up.

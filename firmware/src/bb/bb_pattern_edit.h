@@ -396,14 +396,19 @@ static int bb_pe_retro_merge(const bb_phrase *playing,const uint16_t *events,
     *after=*playing;unsigned before=playing->count,changed=0;
     for(unsigned i=0;i<count;i++){
         unsigned event=events[i],voice=event&31u,cell=(event>>5)&63u,
-            intensity=(event>>11)&3u,j;
-        if((event>>13)||!intensity||intensity>2u||cell>=after->length)return BB_PE_CHANGED;
+            code=(event>>11)&7u,j;
+        /* 2.4: the take's word carries the hit's strength (BB_FDI_*) plus one, so a hit is kept at the strength
+         * it was played. (It carried 1 plain and 2 with REC, stored as the number itself, which made a plain
+         * hit an accent and an accented one soft.) */
+        if((event>>14)||!code||code>4u||cell>=after->length)return BB_PE_CHANGED;
+        unsigned intensity=code-1u;
         if(voice>=BB_PHRASE_VOICES||voice==BB_FDV_ACCENT||voice==BB_FDV_ACC)return BB_PE_INVALID;
         for(j=0;j<after->count;j++){
             unsigned old=after->events[j];
             if((old&31u)!=voice||((old>>5)&63u)!=cell)continue;
-            if(intensity==2u&&j>=before&&((old>>11)&3u)!=BB_FDI_ACCENTED){
-                after->events[j]=(uint16_t)((old&~(3u<<11))|(BB_FDI_ACCENTED<<11));changed=1;
+            /* only a hit first made by this TAKE may be raised by a harder strike on the same cell */
+            if(j>=before&&bb_phrase_level_of(intensity)>bb_phrase_level_of((old>>11)&3u)){
+                after->events[j]=(uint16_t)((old&~(3u<<11))|(intensity<<11));changed=1;
             }
             break;
         }

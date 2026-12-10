@@ -499,6 +499,9 @@ static void bb_asset_midi_service(void)
 #endif
 static int bb_remote_command(const char *p);
 
+#ifndef BB_WITH_BENCH_REPORTS
+#define BB_WITH_BENCH_REPORTS 1
+#endif
 static void con_exec(const char *p)
 {
     if(bb_remote_command(p))return;
@@ -575,6 +578,7 @@ static void con_exec(const char *p)
     else if (con_word(&p, "voicecost")) {
 #include "voice_cost_console.inc"
     }
+#if BB_WITH_BENCH_REPORTS   /* the render-cost profiler's reports: a bench build's, not a player's */
     else if (con_word(&p, "privcost")) {
         con_cost_counter("samples",bb_private_cost.samples);
         con_cost_counter("errors",bb_private_cost.errors);
@@ -600,6 +604,7 @@ static void con_exec(const char *p)
         con_cost_counter("failed_record_ticket",bb_private_cost.failed_record_ticket);
         con_cost_counter("failed_record_mask",bb_private_cost.failed_record_mask);
     }
+#endif
     else if (con_word(&p, "privrender")) {
         bb_diag_counter("privprofile_enabled",BB_AUDIO_PROFILE);
         /* Supplemental v2, kind9 owner diagnostic: same five slots/RAM.
@@ -607,6 +612,7 @@ static void con_exec(const char *p)
          * Wall-time observer probes are not exclusive CPU utilization. */
         /* Sample v3:0 preparation+synthA,1 synthB,2 sample buses.
          * Owner v2 keeps its original scope definitions. */
+#if BB_WITH_BENCH_REPORTS
         con_attr_counter("version",BB_SAMPLE_HOST_INTEGRATION?3:2);
         con_attr_counter("count",BB_ATTR_COUNT);
         con_attr_counter("valid",bb_private_peak.valid && bb_attr_complete(&bb_private_peak_attribution));
@@ -660,6 +666,7 @@ static void con_exec(const char *p)
         con_peak_counter("calls_5",bb_private_peak.calls[5]);
         con_peak_counter("frames_5",bb_private_peak.frames[5]);
 
+#endif
         bb_diag_counter("privparity_version",bb_retained_parity.version);
         bb_diag_counter("privparity_status",bb_retained_parity.status);
         bb_diag_counter("privparity_cases",bb_retained_parity.cases);

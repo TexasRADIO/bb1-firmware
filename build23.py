@@ -135,6 +135,7 @@ if failed:
 # 2. Main: unoptimised IR -> size attributes -> codegen
 print("\nBuilding main unit (felucca.c)...")
 front = rewrite(json.loads((CMDS / "main-front-command.json").read_text()))
+front.append("-Werror=int-conversion")
 if not run_tc("pi32v2/bin/clang", front, "main-front"):
     sys.exit("main IR generation failed")
 print("  IR generated")
@@ -272,5 +273,7 @@ if not fits:
 expected = pins["expected_app_sha256"]
 actual = hashlib.sha256((OUT / "app.bin").read_bytes()).hexdigest()
 print(f"Application SHA256: {actual}")
-if actual != expected:
+if pins.get("draft"):
+    print("Draft build: no pinned application hash")
+elif actual != expected:
     raise SystemExit(f"Application hash differs from release pin: {actual}")

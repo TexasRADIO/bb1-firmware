@@ -1,6 +1,6 @@
 /* Main-loop source display. No catalogue decoding, audio mutation or UI clock. */
 #if BB_WITH_RICH_DRUM_BROWSER
-static bb_phrase_view bb_rich_views[BB_RICH_DRUMS];
+static bb_phrase_view bb_rich_views[BB_RICH_DRUMS] __attribute__((section(".pool")));   /* main-loop mirror: the pool budget (zeroed at start, as .bss is) */
 static bb_source_tone_view bb_rich_tones[BB_RICH_DRUMS];
 static uint8_t bb_rich_voices[BB_RICH_DRUMS];
 static const uint8_t bb_rich_sources[17]={

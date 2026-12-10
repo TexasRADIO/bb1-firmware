@@ -114,6 +114,21 @@ void bb_audio_phrase_transport(bb_audio *a,unsigned start){
   else{bb_delayed_stop(&a->rich.player[m].queue);a->rich.player[m].ratchets.active=0;}
  }
 }
+void bb_audio_phrase_seek(bb_audio *a,unsigned sixteenths){
+ if(a->core.running)return;
+ uint32_t even=bb_swing_denominator(a->core.sample_rate,a->core.swing,0);
+ uint32_t odd=bb_swing_denominator(a->core.sample_rate,a->core.swing,1);
+ for(unsigned m=0;m<BB_RICH_DRUMS;m++){
+  unsigned lattice=a->rich.active[m].phrase.lattice,length=a->rich.active[m].phrase.length;
+  if(!a->rich.valid[m]||!length)continue;
+  unsigned k=lattice==BB_FDL_EIGHTHS?1u:lattice==BB_FDL_TRIPLETS?3u:2u;
+  uint32_t steps;uint32_t t=bb_phrase_seek_cursor(even,odd,k,sixteenths,&steps);
+  a->rich.player[m].step=(uint8_t)(steps%length);a->rich.player[m].loop=steps/length;
+  a->rich.player[m].odd=(uint8_t)(steps&1u);a->rich.player[m].phase=(uint32_t)t;
+  a->rich.player[m].pending=!t;a->rich.player[m].swing=a->core.swing;
+  a->rich.player[m].sounded=0;a->rich.player[m].ratchets.active=0;
+ }
+}
 void bb_audio_phrase_legacy(bb_audio *a,unsigned m){
  if(m>=BB_RICH_DRUMS)return;
  bb_audio_section_external_edit_owned(a);

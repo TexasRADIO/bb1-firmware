@@ -464,7 +464,8 @@ static void draw_status(const bb_ui_in *in, uint32_t now)
 {
     uint16_t c = inst_c(in);
     const char *live_message = in->notice ? in->notice : in->silence;
-    uint32_t live_notice = live_message && pl_owns(in->page);
+    const uint32_t live_notice = 0;   /* drum first: a playing page says its messages on a line of its own (bb_ui_play.c) */
+    (void)live_message;
     const char *nm = in->instr_name ? in->instr_name : "";
     int32_t w = text_w(&AF_S, nm), x0 = 110 - w / 2, i, pw, d0;
     const char *pn = in->page_name ? in->page_name : "";
@@ -1260,6 +1261,7 @@ static void page_perform(const bb_ui_in *in, uint32_t now)
         pf_name(in->tile[k], x, y, w, h, ink, fill, n > 8u);
     }
     u_rect(8, PF_STATUS_Y - 2, 224, 1, BB_UI_FAINT);
+    u_rect(0, PF_STATUS_Y - 1, 240, 15, BB_UI_BG);
     u_name(8, PF_STATUS_Y, &AF_S, in->notice ? in->notice : in->perf_status ? in->perf_status : "", inst_c(in), BB_UI_BG, 224);
     u_name(8, PF_LEGEND_Y, &AF_S, in->footer ? in->footer : "", BB_UI_GREY, BB_UI_BG, 224);
 }
@@ -1729,15 +1731,16 @@ static void page_fx(const bb_ui_in *in, uint32_t now)
 #define METER_Y1 176
 static void page_knobs(const bb_ui_in *in)
 {
-    uint16_t c = inst_c(in);
+    uint16_t c = inst_c(in), sc = in->notice ? c : BB_UI_GREY;
+    const char *sub = in->notice ? in->notice : in->subtitle;    /* a message takes the grey line for its moment */
     uint32_t k;
     if (in->tabs && !in->title) {                                /* 2.1 P1 FX SPRING / SENDS: the tabs are the title */
         (void)draw_tabs(in, 8, 28);
     } else if (in->tabs) {                                       /* EVOLVE: the mode as the title, the modes as tabs */
         if (in->title)
             u_name(8, 26, &AF_M, in->title, BB_UI_TEXT, BB_UI_BG, 96);
-        if (in->subtitle)
-            u_text_r(232, 28, &AF_S, in->subtitle, BB_UI_GREY, BB_UI_BG);
+        if (sub)
+            u_text_r(232, 28, &AF_S, sub, sc, BB_UI_BG);
         {
             int32_t x = draw_tabs(in, 8, 42);
             if (in->tab_note)
@@ -1746,10 +1749,8 @@ static void page_knobs(const bb_ui_in *in)
     }
     if (in->title && !in->tabs)
         u_name(8, 28, &AF_M, in->title, BB_UI_TEXT, BB_UI_BG, 224);
-    if (in->subtitle && !in->tabs)                               /* what EDIT does here, in grey */
-        u_name(8, 44, &AF_S, in->subtitle, BB_UI_GREY, BB_UI_BG, 224);
-    else if (in->subtitle && !in->title)
-        u_name(8, 44, &AF_S, in->subtitle, BB_UI_GREY, BB_UI_BG, 224);
+    if (sub && (!in->tabs || !in->title))                        /* what EDIT does here, in grey */
+        u_name(8, 44, &AF_S, sub, sc, BB_UI_BG, 224);
     for (k = 0; k < 4u; k++) {
         const bb_ui_knob *kn = &in->knob[k];
         int32_t x = KNOB_X(k), hgt = (int32_t)kn->bar * (METER_Y1 - METER_Y0) / 255;
@@ -2104,7 +2105,7 @@ static void page_draw(const bb_ui *u, const bb_ui_in *in)
     }
     if (in->fault)
         draw_toast(u, in);
-    else if (in->notice && page != BB_UI_ARRANGE && !pl_owns(page))
+    else if (in->notice && page != BB_UI_ARRANGE && page != BB_UI_KNOBS && !pl_owns(page))
         draw_notice(in);
     BB_UI_HOOK_LAYER(0);
 }
@@ -2163,9 +2164,10 @@ static void els_frame_hi(els_t *l, const bb_ui *u, const bb_ui_in *in)
 {
     uint32_t page = eff_page(u, in);
     const char *live_message = in->notice ? in->notice : in->silence;
-    uint32_t live_notice = live_message && pl_owns(page);
+    const uint32_t live_notice = 0;
+    (void)live_message;
     el(l, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, in->fault ? h_u(h_s(H0, in->fault_text), mini_hash(u, in)) :
-       in->notice && page != BB_UI_ARRANGE && !full_page(page) && !pl_owns(page) ? h_u(h_s(H0, in->notice), inst_c(in)) : 0u);
+       in->notice && page != BB_UI_ARRANGE && page != BB_UI_KNOBS && !full_page(page) && !pl_owns(page) ? h_u(h_s(H0, in->notice), inst_c(in)) : 0u);
     el(l, 150, 6, 36, 12, live_notice ? 0u : h_u(H0, (uint32_t)in->running << 8 | in->beat));
     if (page == BB_UI_ARRANGE) {
         /* Keep the two SONG labels on the same snapshot when redraws are deferred. */
@@ -2182,7 +2184,8 @@ static void els_frame_hi(els_t *l, const bb_ui *u, const bb_ui_in *in)
 static void els_frame_lo(els_t *l, const bb_ui *u, const bb_ui_in *in, uint32_t now, uint32_t page)
 {
     const char *live_message = in->notice ? in->notice : in->silence;
-    uint32_t k, pk = pop_on(u, in), full = full_page(page), live_notice = live_message && pl_owns(page);
+    uint32_t k, pk = pop_on(u, in), full = full_page(page), live_notice = 0;
+    (void)live_message;
     for (k = 0; k < 4u; k++)
         el(l, pop_x(k), POP_Y, POP_W, POP_H, pk == k && !full ? h_u(knob_hash(in, k, 9), 1) : 0u);
     for (k = 0; k < 4u; k++)
@@ -2392,7 +2395,7 @@ static void els_page(els_t *l, const bb_ui *u, const bb_ui_in *in, uint32_t page
     default:
         for (k = 0; k < 4u; k++)
             el(l, KNOB_X(k), METER_Y0, 50, METER_Y1 - METER_Y0, knob_hash(in, k, 9));
-        el(l, 0, 24, 240, METER_Y0 - 24, h_s(h_u(h_s(h_s(H0, in->title), in->subtitle), (uint32_t)in->tabs << 8 |
+        el(l, 0, 24, 240, METER_Y0 - 24 + 4, h_s(h_u(h_s(h_s(h_s(H0, in->notice), in->title), in->subtitle), (uint32_t)in->tabs << 8 |
                                                  in->tab_cur), in->tab_note));                /* title + EDIT line (+ tabs) */
         break;
     #else

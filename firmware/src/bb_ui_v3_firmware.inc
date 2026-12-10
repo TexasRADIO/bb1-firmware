@@ -214,8 +214,8 @@ static void bb_v3_help_fill(bb_ui_in *in)
         if(welcome)u->text=welcome;
         switch (r->kind) {
         case BB_NAV_HR_KEYS: bb_v3_keyname(bb_v3_help.keys[i], r->a, r->b); u->keys = bb_v3_help.keys[i]; break;
-#if BB_WITH_PHRASE_NUDGE
         case BB_NAV_HR_HELD_K1: u->kc = KC_HOLD; u->kc2 = KC_K1; break;
+#if BB_WITH_PHRASE_NUDGE
         case BB_NAV_HR_HELD_K2: u->kc = KC_HOLD; u->kc2 = KC_K2; break;
 #endif
 #if BB_WITH_STEP_CONDITIONS
@@ -250,6 +250,11 @@ static void bb_v3_help_fill(bb_ui_in *in)
             uint8_t roles[4]; const char *lab[4];
             what = enc[e < BB_NAV_ENCODERS ? e : 0];
             if (e >= BB_NAV_E_K1) { bb_nav_knobs(&bb_nav, roles, lab); says = lab[e - BB_NAV_E_K1]; }
+            else if (found >= 0) {                           /* the three big knobs: their own help row */
+                bb_nav_help_row one;
+                (void)bb_nav_help(&bb_nav, &bb_nav_f, rec, &one, (unsigned)found, 1, 0, 0);
+                says = bb_nav_help_text(one.text);
+            }
         } else if (ex & BB_NAV_EX_BUTTON) {
             static const char *const btn[BB_NAV_BUTTONS] = {"FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP",
                                                             "SEQ", "PLAY", "REC", "OCT-", "OCT+"};
@@ -340,10 +345,6 @@ static void bb_v3_common(bb_ui_in *in, uint8_t page)
     in->instr = bb_nav_row < 2u ? bb_nav_row : (uint8_t)BB_UI_INST_DILLO;
     in->instr_name = bb_nav_row == 0u ? "KIT A" : bb_nav_row == 1u ? "KIT B" :
                      bb_nav_synth() ? "LEAD" : "BASS";
-    /* The top-level Big Beat surface is the drum machine itself.  Name its
-     * two decks as drums here; KIT remains the PRESETS/browser terminology. */
-    if (page == BB_UI_PLAY_DRUMS && bb_nav.landing && bb_nav_row < 2u)
-        in->instr_name = bb_nav_row ? "DRUM B" : "DRUM A";
     /* HOME / BIG BEAT is an instrument, not a generic page. Keep its complete
      * name in the status strip and identify the focused A/B layer there; the
      * two machine plates below already carry the actual kit names. Repeating a
@@ -567,7 +568,7 @@ static void bb_v3_pattern_of(bb_ui_in *in, const bb_player *p)
     /* The footer now teaches the physical controls, so the status strip names
      * the musical collection instead of repeating ALGO. */
     in->page_name = p->view.group == BB_BROWSER_ACID ? "PATTERN  ACID" :
-                    p->view.group ? "PATTERN  SONGS" : "PATTERN  ERAS";
+                    p->view.group ? "PATTERN  SONGS" : p->is_drum ? "RHYTHMS" : "PATTERN  ERAS";
     if (p->is_drum && p->target < BB_MACHINES && bb_kit_intent[p->target].valid) {   /* never silent: the next kit */
         const char *g = "NEXT KIT: ", *kit = bb_library_kit_name(bb_kit_intent[p->target].id);
         while (*g && n + 1u < sizeof bb_v3_sub) bb_v3_sub[n++] = *g++;
@@ -964,6 +965,7 @@ static void bb_v3_home(bb_ui_in *in)
         used = pf_append(bb_v3_home_status, used, sizeof bb_v3_home_status, arranged->name);
         bb_v3_home_status[used] = 0;
     } else bb_ui_perform_status(bb_v3_home_status, sizeof bb_v3_home_status, in);
+    if (!bb_v3_home_status[0] && !in->sections) bb_v3_copy(bb_v3_home_status, sizeof bb_v3_home_status, "EDIT: CHOOSE A SONG");
     in->perf_status = bb_v3_home_status;
     /* The numbered grid already identifies the page. Keep the cue or mix visible
      * through an OCT page change while leaving refusal notices intact. */
@@ -972,10 +974,10 @@ static void bb_v3_home(bb_ui_in *in)
         in->notice = 0;
     {
         static const char *const scope_footer[BB_NAV_CONDUCT_SCOPES] = {
-            "KEYS ALL \xB7 K4 PICK PLAYER",
-            "KEYS ALL \xB7 REC+KEY A",
-            "KEYS ALL \xB7 REC+KEY B",
-            "KEYS ALL \xB7 REC+KEY DILLO"
+            "KEYS: ALL THREE \xB7 K4: ONE",
+            "K4: KIT A \xB7 REC+KEY CUES A",
+            "K4: KIT B \xB7 REC+KEY CUES B",
+            "K4: DILLO \xB7 REC+KEY CUES IT"
         };
         static const char *const redirect_footer[] = {
             "KEYS CUE KIT A ONLY", "KEYS CUE KIT B ONLY", "KEYS CUE DILLO ONLY"
@@ -1041,6 +1043,11 @@ static void bb_v3_steps(bb_ui_in *in)
         if (group >= 0 && bb_nav_knob_role((unsigned)group) == BB_NAV_R_GROUP_KICK + (unsigned)group)
             in->knob[group].flags |= BB_UI_KN_FOCUS;
         bb_v3_ratchets(in, base);
+        for(k=0;k<16u;k++){                                   /* 2.4: the step's level, for the height of its key */
+            unsigned level=BB_PL_NORMAL;
+            (void)bb_phrase_level_cell(&bb_rich_view(bb_face.machine)->phrase,bb_rich_sources[sel],base+k,&level);
+            in->strike[k]=(uint8_t)(level==BB_PL_SOFT?1u:level==BB_PL_GHOST?2u:0u);
+        }
 #if BB_WITH_STEP_CONDITIONS
         for(k=0;k<16u;k++){
             unsigned condition=BB_PC_ALWAYS;
@@ -1107,7 +1114,6 @@ static void bb_v3_knobs(bb_ui_in *in)
             edit = bb_claim_prompt(&bb_session_claim);
         }
         o[n] = 0;
-        if (bb_face.requested.running) edit = BB_TX(TX_STOP_TO_STORE_OR_LOAD);
         break;
     }
 #endif
@@ -1150,7 +1156,8 @@ static void bb_v3_knobs(bb_ui_in *in)
 static void bb_v3_turns(bb_ui_in *in, uint8_t page)
 {
     unsigned k;
-    uint32_t ctx = h_s(h_s(h_s(h_u(H0, page), in->title), in->pattern_name), in->patch);
+    /* (drum first: choosing another drum changes what the knobs show; that is not a turn either) */
+    uint32_t ctx = h_u(h_s(h_s(h_s(h_u(H0, page), in->title), in->pattern_name), in->patch), bb_face.voice | (uint32_t)bb_face.machine << 8);
     for (k = 0; k < 4u; k++) {
         const bb_ui_knob *kn = &in->knob[k];
         if (bb_v3_shown && page == bb_v3_kpage && ctx == bb_v3_ctx && fm1_ms - bb_v3_ctx_t >= BB_V3_SETTLE_MS &&

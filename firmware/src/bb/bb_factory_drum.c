@@ -40,8 +40,15 @@ int bb_factory_read_drum_scratch(const bb_catalogue *c,const bb_factory_choice *
                                      "phraseBars","events","era","library"};
     for(unsigned i=0;i<bb_catalogue_count(c,pattern);i++)
         if(!field_is(c,bb_catalogue_key_at(c,pattern,i),fields,sizeof fields/sizeof fields[0]))return BB_FDRUM_FIELD;
-    for(unsigned i=0;i<3;i++)if(!nonempty(c,bb_catalogue_find(c,pattern,fields[i])))return BB_FDRUM_INVALID;
-    if(!text_is(c,bb_catalogue_find(c,pattern,"meter"),"4/4"))return BB_FDRUM_TIMING;
+    /* The id is required. label, category and meter are no longer stored (2.4: room); one that is present
+     * must still be well formed, and a missing meter is 4/4, the only meter the catalogue has ever held. */
+    if(!nonempty(c,bb_catalogue_find(c,pattern,fields[0])))return BB_FDRUM_INVALID;
+    for(unsigned i=1;i<3;i++){
+        bb_catalogue_id id=bb_catalogue_find(c,pattern,fields[i]);
+        if(id!=BB_CATALOGUE_NONE && !nonempty(c,id))return BB_FDRUM_INVALID;
+    }
+    bb_catalogue_id meter=bb_catalogue_find(c,pattern,"meter");
+    if(meter!=BB_CATALOGUE_NONE && !text_is(c,meter,"4/4"))return BB_FDRUM_TIMING;
     memset(out,0,sizeof *out);out->catalogue=c;out->source=pattern;
     unsigned length,declared;
     if(!number(c,bb_catalogue_find(c,pattern,"native_steps"),BB_STEPS,&length) || !length ||
@@ -85,7 +92,7 @@ int bb_factory_read_drum_scratch(const bb_catalogue *c,const bb_factory_choice *
         unsigned step;if(!number(c,values[1],length,&step) || !step)return BB_FDRUM_LENGTH;
         event->step=(uint8_t)step;
         const char *role=voice>=BB_FDV_ACCENT?"accent_control":"playable_voice";
-        if(!text_is(c,values[2],role))return BB_FDRUM_INVALID;
+        if(values[2]!=BB_CATALOGUE_NONE && !text_is(c,values[2],role))return BB_FDRUM_INVALID;
         for(unsigned k=3;k<=4;k++) {
             bb_catalogue_id id=values[k];
             if(id!=BB_CATALOGUE_NONE && !nonempty(c,id))return BB_FDRUM_INVALID;

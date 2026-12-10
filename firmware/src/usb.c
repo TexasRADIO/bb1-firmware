@@ -882,6 +882,12 @@ static void midi_in_event(uint32_t pkt)                 /* one USB-MIDI event pa
         midi_enqueue(0xFu | st << 8, 1u);
         return;
     }
+#ifndef FELUCCA_LOADER                                 /* the update loader is unchanged: it wants SysEx only */
+    if (cin == 3u && st == 0xF2u && !(pkt & 0x80800000u)) {   /* Song Position Pointer (2.4) */
+        midi_enqueue(pkt, 1u);
+        return;
+    }
+#endif
     if (cin >= 8u && cin <= 0xEu && (st >> 4) == cin && !((pkt >> 16) & 0x80u) &&
         ((cin == 0xCu || cin == 0xDu) || !(pkt & 0x80000000u))) {
         midi_enqueue(pkt, 1u);

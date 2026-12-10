@@ -1306,6 +1306,19 @@ static void audio_live_command(void *ctx,const bb_command *c) {
 #endif
         bb_midi_output_transport(&a->midi_output,0xfb);return;
     }
+    if(c->type==BB_CMD_SONG_POSITION){
+        /* 2.4: the core has moved its own sequences (bb_seek); the pattern bar counter and the drum phrases
+         * follow. Only ever reaches here stopped. Nothing is sent on: Song Position is not passed to MIDI out. */
+#if BB_WITH_PATTERN
+        if(!a->core.running){
+            a->patterns.position=(uint8_t)(c->value%192u);
+#if BB_WITH_RICH_DRUM_RENDER
+            bb_audio_phrase_seek(a,c->value);
+#endif
+        }
+#endif
+        return;
+    }
     if(c->type==BB_CMD_TRANSPORT||c->type==BB_CMD_TRANSPORT_RESTART)
         bb_midi_output_transport(&a->midi_output,c->type==BB_CMD_TRANSPORT_RESTART||c->value?0xfa:0xfc);
     bb_command restart;
@@ -1660,7 +1673,7 @@ static BB_RETRO_AUDIO_SMALL void retro_hit_owned(bb_audio *a,const bb_hit *e){
  unsigned cell=(a->rich.player[e->machine].step+
     (a->rich.player[e->machine].phase>=denom/2u+denom%2u))%o.length;
  if(b->overflow||b->count==BB_RETRO_CAPACITY){b->overflow=1;a->retro_result=BB_RETRO_OVERFLOW;return;}
- b->event[b->count++]=(uint16_t)(v|(cell<<5)|((e->velocity==127u?2u:1u)<<11));a->retro_result=BB_RETRO_OK;
+ b->event[b->count++]=(uint16_t)(v|(cell<<5)|((bb_phrase_strength_of_velocity(e->velocity)+1u)<<11));a->retro_result=BB_RETRO_OK;   /* 2.4: strength+1 */
 }
 static BB_RETRO_AUDIO_SMALL int retro_outside(bb_audio *a,const void *p,unsigned size){
  return a&&(!a->commands.enter==!a->commands.leave)&&bb_audio_groups_outside(a,p,size);

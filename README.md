@@ -1,12 +1,12 @@
-# BB1 2.3.1
+# BB1 2.4
 
-Maintenance release for the M-VAVE FM-1, product `FM-1_92200231`.
+Drum-machine-first release for the M-VAVE FM-1, product `FM-1_922002400`.
 
-[Release downloads](https://github.com/TexasRADIO/bb1-firmware/releases/tag/v2.3.1) · [Install BB1](https://thebigbeat.app/fm1/install/) · [Player’s guide](https://thebigbeat.app/fm1/guide/) · [Browser editor](https://thebigbeat.app/editor/)
+[Release downloads](https://github.com/TexasRADIO/bb1-firmware/releases/tag/v2.4) · [Install BB1](https://thebigbeat.app/fm1/install/) · [Player’s guide](https://thebigbeat.app/fm1/guide/) · [Browser editor](https://thebigbeat.app/editor/)
 
-BB1 combines two drum layers, Dillo bass and effects. This maintenance release adds a
-read-only runtime report of sampled-kit admission and audio-fault state.
-See `RELEASE.md` for the report and its limits.
+BB1 combines two drum layers, Dillo bass and effects. From 2.4 it powers on as
+a drum machine: the sixteen white keys are the steps and the eleven black keys
+are the drums. See `RELEASE.md` for what changed.
 
 ## Build the application
 
@@ -41,7 +41,7 @@ upstream build or any device installer. Expected `build/loader/ota.bin` is
 The JieLi AC79 SDK files required by `tools/fm1pkg_make.py`, the compiler,
 container image and matching sound library are external dependencies.
 Their required hashes and licence notes are in `EXTERNAL-BUILD-INPUTS.json`.
-Package the pinned app and loader with product `FM-1_92200231`, key `0x980f`,
+Package the pinned app and loader with product `FM-1_922002400`, key `0x980f`,
 and the pinned SDK. No device commands are needed to compile or package.
 The separately supplied `bb1-sounds-2.3.bin` is not embedded in this source
 archive; it retains its own distribution terms.
@@ -51,6 +51,8 @@ archive; it retains its own distribution terms.
 `SOURCE-BUNDLE-MANIFEST.json` lists every payload file except itself and
 defines the exact tree-hash calculation. `BUILD-INPUTS.json` records the unchanged native source, compiler commands,
 recipes and generated inputs from the reproduced application, loader and FWSC.
-Release documentation and metadata carry the current maintenance version.
+`python3 tools/release_manifests.py --check` verifies an extracted tree against both.
+Host tests are in `tests/` (`sh tests/run.sh`, any C11 compiler with the
+address sanitiser); `tests/emu` holds the browser-build scripts.
 Original firmware is GPL-3.0-only. See `LICENSE`, `LICENSING.md`,
 `BIG-BEAT-LICENSING.md` and `LICENSES/` for required component notices.

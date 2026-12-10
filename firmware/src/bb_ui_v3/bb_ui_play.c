@@ -69,32 +69,13 @@ static void pl_head(int32_t j0, int32_t j1, int32_t y, const char *w)   /* a fun
  * y 24 the black keys' functions, 38-91 their chips (MUTE red), 95-195 the eleven pads */
 static const char *const PL_GROUP[4] = {"KICK", "SN/CL", "HATS", "PERC"};
 static const char *const PL_KILL[4] = {"A", "B", "DILLO", "DRUMS"};
-#define PL_CHIP_Y (pl->landing ? 64 : 38)
-#define PL_CHIP_H (pl->landing ? 28 : 54)
+#define PL_CHIP_Y 38
+#define PL_CHIP_H 54
 #define PL_PAD_X(i) (4 + 58 * (int32_t)((i) & 3u))
 #define PL_PAD_Y(i) (95 + 34 * (int32_t)((i) >> 2))
 static uint32_t pl_killed(uint32_t j)   /* B8-B11: that part is cut */
 {
     return j < 3u ? pl->instr_muted >> j & 1u : (pl->instr_muted & 3u) == 3u;
-}
-/* HOME / BIG BEAT must read as a two-machine instrument before a player
- * learns any submenu. Both layers remain visible, the selected machine owns
- * the bright plate, and OFF / MUTE is truthful rather than implied by colour. */
-static PL_NOINLINE void pl_machine_deck(const bb_ui_in *in, uint32_t m)
-{
-    int32_t x = 4 + 118 * (int32_t)m, y = 27;
-    uint32_t focus = pl->focus == m, on = pl->kit_on >> m & 1u, muted = pl->instr_muted >> m & 1u;
-    uint16_t c = m ? BB_UI_KIT_B : BB_UI_KIT_A;
-    uint16_t frame = focus ? c : c_scale(c, 92), fill = focus ? c_scale(c, 42) : BB_UI_BG;
-    char layer[2] = {(char)('A' + m), 0};
-    const char *state = !on ? "OFF" : muted ? "MUTE" : 0;
-    (void)in;
-    u_rbox(x, y, 114, 22, 3, frame, BB_UI_BG);
-    u_rect(x + 2, y + 2, 110, 18, fill);
-    u_text(x + 6, y + 5, &AF_S, layer, focus ? BB_UI_TEXT : frame, fill);
-    u_name(x + 21, y + 5, &AF_S, pl->kit_name[m] ? pl->kit_name[m] : "DRUM MACHINE",
-           on && !muted ? BB_UI_TEXT : BB_UI_GREY, fill, state ? 62 : 86);
-    if (state) u_text_r(x + 107, y + 5, &AF_S, state, muted ? BB_UI_RED : BB_UI_GREY, fill);
 }
 static PL_NOINLINE void pl_pads_chip(const bb_ui_in *in, uint32_t j)
 {
@@ -103,13 +84,6 @@ static PL_NOINLINE void pl_pads_chip(const bb_ui_in *in, uint32_t j)
     uint16_t f;
     const char *w = j < 4u ? (red && !in->accent ? "MUTE" : PL_GROUP[j]) : j == 4u ? "FILL" : j >= 7u ? PL_KILL[j - 7u] : 0;
     if (j < 4u && !red && !in->accent && (in->group_zero >> j & 1u)) w = "0%";
-    /* The landing has shorter chips than the dedicated pad page. */
-    if (pl->landing) {
-        if (j == 1u && w == PL_GROUP[1]) w = "S/C";
-        if (j == 4u) w = "A/B";
-        if (j == 9u) w = "DIL";
-        if (j == 10u) w = "A+B";
-    }
     if (!pl_on(in, k)) return;
     f = pl_fill(in, k, inst_c(in));
     if (red) f = BB_UI_RED;
@@ -137,86 +111,93 @@ static PL_NOINLINE void pl_pad(const bb_ui_in *in, uint32_t i)
 static PL_NOINLINE void page_pads(const bb_ui_in *in)
 {
     uint32_t j;
-    int32_t hy = pl->landing ? 47 : 24;
-    if (pl->landing) { pl_machine_deck(in, 0); pl_machine_deck(in, 1); }
+    const int32_t hy = 24;
     if (pl_on(in, 16) || pl_on(in, 19)) pl_head(0, 3, hy, in->accent ? "SOLO" : "MUTE");
     if (pl_on(in, 21) || pl_on(in, 22)) pl_head(5, 6, hy, "SECTION");
     if (pl_on(in, 23) || pl_on(in, 26)) pl_head(7, 10, hy, "KILL");
     for (j = 0; j < 11u; j++) pl_pads_chip(in, j);
     for (j = 0; j < BB_PL_PADS; j++) pl_pad(in, j);
-    if (!pl_on(in, 11)) {                                             /* the free place: pattern state at HOME;
-                                                                         the deeper pad page keeps its REC hint */
-        if (pl->landing) {
-            char b[12];
-            uint32_t n = 0, bar = in->bar ? in->bar : 1u, bars = in->bars ? in->bars : 1u;
-            b[n++] = 'S'; b[n++] = 'E'; b[n++] = 'Q'; b[n++] = ' '; b[n++] = 'B';
-            n += pl_num(b + n, bar);
-            b[n++] = '/';
-            (void)pl_num(b + n, bars);
-            /* The landing command block keeps TAKE and step-bank context visible. */
-            u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 2,  &AF_S, "REC TAKE", BB_UI_TEXT, BB_UI_BG);
-            u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 14, &AF_S, b, BB_UI_GREY, BB_UI_BG);
-        } else {
-            const char *top = in->accent ? "REC + PAD" : "REC TAP";
-            const char *bottom = in->accent ? "= ACCENT" : "= TAKE";
-            u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 2, &AF_S, top, BB_UI_GREY, BB_UI_BG);
-            u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 14, &AF_S, bottom, BB_UI_GREY, BB_UI_BG);
-        }
+    if (!pl_on(in, 11)) {                                             /* the free place: what REC does here */
+        u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 2, &AF_S, in->accent ? "REC + PAD" : "REC TAP", BB_UI_GREY, BB_UI_BG);
+        u_text(PL_PAD_X(11) + 4, PL_PAD_Y(11) + 14, &AF_S, in->accent ? "= ACCENT" : "= TAKE", BB_UI_GREY, BB_UI_BG);
     }
 }
 
 /* ------------------------------------------------------------- DRUM STEPS (SEQ)
  * y 25-44 chips, 45 controls, 62 voice, 80-113 step keys, 117 positions, 132 length, 150-192 the kit */
 #define ST_KEY_Y 80
-#define ST_KEY_H 34
-#define ST_NUM_Y 117
-#define ST_LENGTH_Y 132
-#define ST_GRID_Y 150
-static void pl_step_label(const bb_ui_in *in, int32_t y)
+#define ST_KEY_H 38
+#define ST_NUM_Y 121
+#define ST_GRID_Y 140
+#define ST_ROW 5              /* a lane of the kit map: 4 px and a gap */
+#define ST_NAME_Y 46
+/* "16 STEPS", "32 STEPS 1/2", and where the playing bar is when it is not the bar shown */
+static void pl_step_label(const bb_ui_in *in, char *b)
 {
-    char b[23];
-    uint32_t n = pl_num(b, in->step_length);
-    memcpy(b + n, " STEPS", 7);
+    uint32_t n = 0, away = in->banks > 1u && in->running && in->step >= 16u;
+    if (!away) { n = pl_num(b, in->step_length); memcpy(b + n, " STEPS ", 8); n += 7; }   /* (room for the bar that plays) */
     if (in->banks > 1u) {
-        n += 6;
-        b[n++] = ' ';
         b[n++] = (char)('1' + in->bank);
         b[n++] = '/';
         b[n++] = (char)('0' + in->banks);
         b[n] = 0;
-        if (in->running && in->step >= 16u) {
+        if (away) {
             memcpy(b + n, " PLAY ", 6);
             (void)pl_num(b + n + 6, in->step - 15u);
         }
-    }
-    u_text_r(232, y, &AF_S, b, BB_UI_GREY, BB_UI_BG);
+    } else b[n - 1u] = 0;
+}
+static uint32_t pl_cut(const bb_ui_in *in, uint32_t v)   /* this drum's group is muted */
+{
+    return pl->pad_group[v] < 4u && (in->group_muted >> pl->pad_group[v] & 1u);
 }
 
+/* y 25 the eleven drums (each flashes as it sounds), 46 the rhythm (or the machine's message) and its length,
+ * 62 the kit and the drum shown, 80 its sixteen steps, 140 the whole kit's bar */
 static PL_NOINLINE void page_dsteps(const bb_ui_in *in)
 {
-    uint32_t j, k, v, nb = pl_on(in, 25) || pl_on(in, 26);
+    uint32_t j, k, v;
     int32_t head = in->running && in->step < 16u ? (int32_t)in->step : -1;
     char b[40];
     uint16_t st = in->voice < 11u ? in->vsteps[in->voice] : 0u, ac = in->voice < 11u ? in->vacc[in->voice] : 0u;
-    for (j = 0; j < 11u; j++) {                                       /* B1-B8 voices, B9 accent, B10-11 bank */
-        uint32_t key = 16u + j;
-        uint16_t c = j < 8u ? PL_FAM[PL_PAD_FAM[j]] : inst_c(in), f;
+    uint16_t ic = inst_c(in);
+    for (j = 0; j < 11u; j++) {                                       /* B1-B11: the drums, in their family colours */
+        uint32_t key = 16u + j, lit = in->key_led[key] == BB_UI_LED_LIT, hit = pl->pad_lit >> j & 1u;
+        uint16_t c = PL_FAM[PL_PAD_FAM[j]], f;
         if (!pl_on(in, key)) continue;
         f = pl_fill(in, key, c);
-        b[0] = 'B';
-        (void)pl_num(b + 1, j + 1u);
+        if (hit) f = lit ? BB_UI_TEXT : c;                            /* it sounds: the chip flashes */
+        {   /* each chip names its drum, the way a TR's instrument row does (BD SN LT ... CH) */
+            const char *nm = pl->pad_name[j], *sp = nm;
+            b[0] = 'B'; (void)pl_num(b + 1, j + 1u);
+            if (nm && nm[0] && nm[1]) {
+                while (*sp && *sp != ' ') sp++;
+                b[0] = nm[0]; b[1] = *sp && sp[1] ? sp[1] : nm[1]; b[2] = 0;
+            }
+        }
         u_rbox(PL_CX(j), 25, PL_CW, 19, 3, f, BB_UI_BG);
-        u_text(pl_mid(b, PL_CX(j), PL_CW), 27, &AF_S, b, in->key_led[key] == BB_UI_LED_LIT ? BB_UI_BG : BB_UI_TEXT, f);
+        u_text(pl_mid(b, PL_CX(j), PL_CW), 27, &AF_S, b, lit || hit ? BB_UI_BG : pl_cut(in, j) ? BB_UI_GREY : BB_UI_TEXT, f);
+        if (pl_cut(in, j)) u_rect(PL_CX(j) + 3, 40, PL_CW - 6, 2, lit || hit ? BB_UI_BG : BB_UI_RED);   /* muted: barred at the foot */
     }
-    pl_head(0, 7, 45, "VOICE REC+PRESETS");
-    if (pl_on(in, 24)) {
-        if (nb) u_text(PL_CX(9) - 2 - text_w(&AF_S, "ACCENT"), 45, &AF_S, "ACCENT", BB_UI_GREY, BB_UI_BG);
-        else pl_head(8, 8, 45, "ACCENT");
+    {   /* The rhythm's line. A message from the machine takes it for its moment; the status bar above never moves. */
+        const char *msg = in->notice ? in->notice : in->silence, *name = in->lane[0].pattern;
+        if (msg) u_name(8, ST_NAME_Y, &AF_S, msg, in->notice ? ic : BB_UI_RED, BB_UI_BG, 224);
+        else {
+            int32_t x = 8, lw;
+            pl_step_label(in, b);
+            lw = text_w(&AF_S, b);
+            u_text_r(232, ST_NAME_Y, &AF_S, b, BB_UI_GREY, BB_UI_BG);
+            if (name && name[0]) {
+                if (in->lane[0].flags & BB_UI_LN_EDITED) x = u_text(x, ST_NAME_Y, &AF_S, "*", BB_UI_TEXT, BB_UI_BG) + 3;
+                int32_t mw = 222 - lw - x, nw = text_w(&AF_S, name);
+                u_name(x, ST_NAME_Y, &AF_S, name, in->queued & (BB_UI_Q_KIT | BB_UI_Q_PATTERN) ? breath_c(ic, in->now_ms) : ic,
+                       BB_UI_BG, mw);
+                if (in->section_name && in->section_name[0] && nw + 30 < mw)   /* the part of it that is playing */
+                    u_text_fit(x + nw + 6, ST_NAME_Y, &AF_S, in->section_name, BB_UI_GREY, BB_UI_BG, mw - nw - 6);
+            } else u_text(x, ST_NAME_Y, &AF_S, "HOLD HOME: HELP", BB_UI_GREY, BB_UI_BG);
+        }
     }
-    if (nb) u_text_r(236, 45, &AF_S, "BANK", BB_UI_GREY, BB_UI_BG);
-    {   /* Keep the actual drum machine visible after leaving HOME.  A player
-         * editing KICK must still know whether this is LinnDrum, 808, DMX…;
-         * the status strip can be temporarily owned by an actionable warning. */
+    {   /* which machine, which drum: a player editing KICK must still know whether this is LinnDrum, 808, DMX */
         const char *machine = in->instr < 2u ? pl->kit_name[in->instr] : 0;
         const char *voice = in->voice_name ? in->voice_name : "";
         uint32_t n = 0;
@@ -229,22 +210,26 @@ static PL_NOINLINE void page_dsteps(const bb_ui_in *in)
     for (k = 0; k < 16u; k++) {                                       /* the 16 white keys: 808 position colours */
         int32_t x = 8 + 14 * (int32_t)k;
         uint16_t c = PL_FAM[k >> 2];
+        uint32_t on = st >> k & 1u;
         if (!pl_on(in, k)) continue;
         uint16_t f = pl_fill(in, k, c);
+        if (on && (int32_t)k == head) f = BB_UI_TEXT;                 /* the playhead strikes it: the step flashes */
         u_rect(x, ST_KEY_Y, 13, ST_KEY_H, f);
-        if ((st >> k & 1u) && (ac >> k & 1u))
+        if (on && (ac >> k & 1u))
             pl_tri(x + 6, ST_KEY_Y + 6, 0, BB_UI_BG);                 /* accent */
-        if ((st >> k & 1u) && in->ratchet[k] == BB_UI_RATCHET_MIXED)
+        else if (on && in->strike[k])                                  /* 2.4: a soft step is two thirds of its key, a ghost one third */
+            u_rect(x, ST_KEY_Y, 13, (int32_t)(ST_KEY_H * in->strike[k] / 3u), BB_UI_BG);
+        if (on && in->ratchet[k] == BB_UI_RATCHET_MIXED)
             u_rect(x + 3, ST_KEY_Y + ST_KEY_H / 2, 7, 1, BB_UI_BG);   /* copies disagree: half a split */
-        else if ((st >> k & 1u) && in->ratchet[k] > 1u)
+        else if (on && in->ratchet[k] > 1u)
             for (v = 1; v < in->ratchet[k] && v < 4u; v++)            /* ratchet: the key split in x2..x4 */
                 u_rect(x, ST_KEY_Y + 12 + (int32_t)((ST_KEY_H - 12) * v / in->ratchet[k]), 13, 1, BB_UI_BG);
 #if BB_WITH_STEP_CONDITIONS
-        if ((st >> k & 1u) && in->condition[k] != BB_UI_CONDITION_ALWAYS) {
-            static const char *const mark[BB_UI_CONDITION_COUNT] = {"", "1", "2", "4", "F", "!"};
+        if (on && in->condition[k] != BB_UI_CONDITION_ALWAYS) {
+            static const char *const mark[BB_UI_CONDITION_COUNT] = {"", "1", "2", "4", "F", "!", "%"};
             const char *label = in->condition[k] < BB_UI_CONDITION_COUNT ? mark[in->condition[k]] : "?";
-            u_rect(x + 1, ST_KEY_Y + ST_KEY_H - 12, 11, 10, BB_UI_BG);
-            u_text(pl_mid(label, x + 1, 11), ST_KEY_Y + ST_KEY_H - 11, &AF_S, label, f, BB_UI_BG);
+            u_rect(x + 1, ST_KEY_Y + ST_KEY_H - 15, 11, 13, BB_UI_BG);
+            u_text(pl_mid(label, x + 1, 11), ST_KEY_Y + ST_KEY_H - 16, &AF_S, label, f, BB_UI_BG);
         }
 #endif
         if ((int32_t)k == head) u_frame(x - 1, ST_KEY_Y - 2, 15, ST_KEY_H + 4, BB_UI_TEXT, 1);
@@ -253,16 +238,15 @@ static PL_NOINLINE void page_dsteps(const bb_ui_in *in)
             u_text(pl_mid(b, x, 13), ST_NUM_Y, &AF_S, b, BB_UI_GREY, BB_UI_BG);
         }
     }
-    pl_step_label(in, ST_LENGTH_Y);
-    for (v = 0; v < 11u; v++)                                         /* the whole kit, every lane, this bank */
+    for (v = 0; v < 11u; v++)                                         /* the whole kit, every lane, this bar */
         for (k = 0; k < 16u; k++) {
             if (!pl_on(in, k)) continue;                             /* no cell beyond the pattern end */
             uint16_t c = PL_FAM[PL_PAD_FAM[v]];
-            uint16_t col = in->vacc[v] >> k & 1u ? c : in->vsteps[v] >> k & 1u ? c_scale(c, 150) : BB_UI_FAINT;
-            if (v != in->voice && col != BB_UI_FAINT) col = c_scale(col, 150);
-            u_rect(8 + 14 * (int32_t)k, ST_GRID_Y + 4 * (int32_t)v, 13, 3, col);
+            uint16_t col = in->vacc[v] >> k & 1u ? c : in->vsteps[v] >> k & 1u ? c_scale(c, 170) : v == in->voice ? c_scale(BB_UI_GREY, 90) : BB_UI_FAINT;
+            if (col != BB_UI_FAINT && (v != in->voice || pl_cut(in, v))) col = c_scale(col, pl_cut(in, v) ? 70 : 150);
+            u_rect(8 + 14 * (int32_t)k, ST_GRID_Y + ST_ROW * (int32_t)v, 13, ST_ROW - 1, col);
         }
-    if (in->voice < 11u) u_rect(4, ST_GRID_Y + 4 * (int32_t)in->voice, 2, 3, BB_UI_TEXT);
+    if (in->voice < 11u) u_rect(3, ST_GRID_Y + ST_ROW * (int32_t)in->voice, 3, ST_ROW - 1, BB_UI_TEXT);
     if (head >= 0 && pl_on(in, (uint32_t)head)) u_rect(8 + 14 * head, ST_GRID_Y - 4, 13, 2, BB_UI_TEXT);
 }
 
@@ -353,7 +337,8 @@ static PL_NOINLINE void page_dsheet(const bb_ui_in *in)
         if (pl->step_gate >> sel & 1u) { pl_cat(b, &n, "  \xB7  "); pl_cat(b, &n, PL_NOTE[pl->step_note[sel] % 12u]); }
     } else pl_cat(b, &n, "PICK A STEP");
     pl_dillo_top(in, b, sel >= 0 ? BB_UI_DILLO : BB_UI_GREY);
-    pl_step_label(in, 44);
+    pl_step_label(in, b);
+    u_text_r(232, 44, &AF_S, b, BB_UI_GREY, BB_UI_BG);
     {   /* octave marks: against the octave most steps sit in (C-based octaves, as a 303 sheet) */
         uint8_t cnt[11] = {0};
         mid = 0;
@@ -560,6 +545,11 @@ static PL_NOINLINE int pl_draw(const bb_ui_in *in, uint32_t page)
     case BB_UI_FX: page_fx5(in); break;
     default: if (pl->keys) page_dkeys(in); else page_dsheet(in); break;
     }
+    if (page != BB_UI_STEPS) {                                       /* this page's message line (the step row has its own) */
+        const char *msg = in->notice ? in->notice : in->silence;
+        int32_t y = page == BB_UI_PLAY_DRUMS ? 24 : 44;
+        if (msg) { u_rect(0, y - 1, 240, 14, BB_UI_BG); u_name(8, y, &AF_S, msg, in->notice ? inst_c(in) : BB_UI_RED, BB_UI_BG, 224); }
+    }
     return 1;
 }
 /* elements: one hash of everything the page shows that does not move each step (the LEDs, the play state, the
@@ -579,10 +569,12 @@ static PL_NOINLINE int pl_els(els_t *l, const bb_ui_in *in, uint32_t page)
     for (i = 0; i < 27u; i++) k |= in->key_led[i] == BB_UI_LED_BREATH;
     h = pl_mem(pl_mem(h_u(H0, k ? breath_q(in->now_ms) : 99u), in->key_led, 27), &pl->pad_name,
                sizeof *pl - offsetof(bb_ui_play, pad_name));
+    h = h_s(h_s(h, in->notice), in->silence);
     h = pl_mem(h_u(h, in->instr | (uint32_t)in->accent << 4 | (uint32_t)in->group_muted << 8 | (uint32_t)in->group_zero << 12 |
                       (uint32_t)in->voice << 16 |
                       (uint32_t)in->bank << 24), in->vsteps, sizeof in->vsteps + sizeof in->vacc);
     h = pl_mem(h_u(h, in->banks | (uint32_t)in->tab_cur << 8 | (uint32_t)in->bpm_x10 << 16), in->ratchet, sizeof in->ratchet);
+    h = pl_mem(h, in->strike, sizeof in->strike);
 #if BB_WITH_STEP_CONDITIONS
     h = pl_mem(h, in->condition, sizeof in->condition);
 #endif
@@ -596,13 +588,13 @@ static PL_NOINLINE int pl_els(els_t *l, const bb_ui_in *in, uint32_t page)
         break;
     case BB_UI_STEPS:
         for (k = 0; k < 16u; k++) el(l, 7 + 14 * (int32_t)k, ST_KEY_Y - 2, 15, ST_KEY_H + 4, h_u(h, k | ((int32_t)k == head) << 8));
-        el(l, 0, ST_NUM_Y, 240, ST_LENGTH_Y - ST_NUM_Y,
-           h_u(H0, in->bank | (uint32_t)in->step_length << 8));
-        el(l, 0, ST_LENGTH_Y, 240, AF_S.h,
-           h_u(H0, in->step_length | (uint32_t)in->bank << 8 | (uint32_t)in->banks << 16 |
-               (uint32_t)(head >= 16 ? head : 0) << 24));
-        el(l, 0, ST_GRID_Y - 4, 240, 48, h_u(h, (uint32_t)head));
-        el(l, 0, 24, 240, 54, h);
+        el(l, 0, ST_NUM_Y, 240, AF_S.h, h_u(H0, in->bank | (uint32_t)in->step_length << 8));
+        el(l, 0, ST_GRID_Y - 4, 240, 4 + 11 * ST_ROW, h_u(h, (uint32_t)head));
+        for (k = 0; k < 11u; k++) el(l, PL_CX(k), 24, PL_CW + 1, 21, h_u(h, k | (uint32_t)(pl->pad_lit >> k & 1u) << 8));
+        el(l, 0, ST_NAME_Y - 1, 240, ST_KEY_Y - 2 - (ST_NAME_Y - 1),
+           h_u(h_s(h_s(h_s(h_s(h, in->notice), in->silence), in->lane[0].pattern), in->section_name),
+               in->step_length | (uint32_t)(head >= 16 ? head : 0) << 8 | (uint32_t)in->lane[0].flags << 16 |
+               (in->queued & (BB_UI_Q_KIT | BB_UI_Q_PATTERN) ? (1u + breath_q(in->now_ms)) << 24 : 0u)));
         break;
     case BB_UI_PLAY_DILLO:
         if (pl->keys) {
