@@ -2765,6 +2765,10 @@ static int audio_effect_settings(bb_audio *a) {
          * Whole-beat BPM smoothing: use the core's stable BPM, not raw tick jitter
          * (lesson from X0X 1.2.2 external-clock phase fix). */
         unsigned delay_ms=p[BB_FX_ECHO_MS];
+        /* The setting runs to 700 ms (a saved scene may hold it); the delay line holds 500. Without this the
+         * bus refused the setting and every block after it: silence, then the render-fault STOP.
+         * Found by tests/test_sound.c. */
+        if(delay_ms>500u)delay_ms=500u;
         unsigned div_idx=x->delay_division;
         if(div_idx>=1u&&div_idx<=13u&&a->core.bpm>=30u&&a->core.bpm<=300u){
             delay_ms=60000u*fx_delay_divisions[div_idx]/(a->core.bpm*1000u);
