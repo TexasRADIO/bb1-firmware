@@ -114,12 +114,19 @@ static int st_current(uint32_t obj, st_hdr_t *h)
     return -1;
 }
 
-/* load the whole object into dst; returns its length, or -1 if it does not fit */
+/* load the whole object into dst; returns its length, -1 if there is no valid copy or it does not fit, -2 if the
+ * flash could not be read (what is stored is then unknown: not the same as empty) */
 static int st_load(uint32_t obj, void *dst, uint32_t max)
 {
     uint32_t i;
     st_hdr_t h;
-    if (obj >= OBJ_COUNT || st_current(obj, &h) < 0 || h.len > max)
+    int cur;
+    if (obj >= OBJ_COUNT)
+        return -1;
+    cur = st_current(obj, &h);
+    if (cur < 0)
+        return cur;
+    if (h.len > max)
         return -1;
     for (i = 0; i < h.len; i++)
         ((uint8_t *)dst)[i] = st_buf[i];

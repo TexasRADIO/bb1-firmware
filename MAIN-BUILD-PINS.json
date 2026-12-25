@@ -1,0 +1,30 @@
+{
+  "schema": "bb1-release-build-pins/v1",
+  "note": "Unreleased source after 2.4. Not a release: no package has been published from it.",
+  "recipe": "composition-21",
+  "candidate_defines": {
+    "BB_WITH_DILLO_KIT_VIEW": "0",
+    "BB_AUDIO_PROFILE": "0",
+    "BB_WITH_RETRO_TAKE": "1",
+    "BB_WITH_DILLO_KICK": "1",
+    "FELUCCA_ID": "FM-1_922002400",
+    "BB_WITH_BENCH_REPORTS": "0",
+    "BB_WITH_STEP_CONDITIONS": "1"
+  },
+  "sound_library": {
+    "name": "bb1-sounds-2.3.bin",
+    "bytes": 245760,
+    "sha256": "8c2c3edb14bcbf4d91ff8b80ccf172f659c7ea837875d88819b78f8fe8ccfe2a"
+  },
+  "version": "2.4",
+  "product": "FM-1_922002400",
+  "release_flavour": "drum-first",
+  "expected_app_sha256": "a95c181c4dfc6682e0d2e669d05100404e76773fb4567f5a213cae70e2cb4e79",
+  "expected_app_bytes": 549692,
+  "loader_sha256": "246873886d4ba185945806269fdf02d50ab7d7e8bf041e6f03993231bbd7c38b",
+  "resource_reserves_bytes": {
+    "code": 31872,
+    "ram": 4132,
+    "pool": 100708
+  }
+}

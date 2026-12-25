@@ -194,11 +194,13 @@ static int bb_session_request(unsigned slot,int load){return bb_session_request_
 static bb_user_kit *bb_uk_bank4(void){return (bb_user_kit *)(void *)&bb_session_memory.pair;}
 _Static_assert(sizeof bb_session_memory.pair>=BB_UK_SLOTS*sizeof(bb_user_kit)&&
                sizeof bb_session_memory.pair>=sizeof(bb_uk_resolved),"kit builder scratch");
-/* Read USER 1-4 into bb_uk_bank4(): their used mask; blank = 0; anything not BBUB there: foreign. Flash reads run
- * beside the audio (storage_hw.c reads in 256-byte IRQ-off windows). */
+/* Read USER 1-4 into bb_uk_bank4(): their used mask; blank = 0; anything not BBUB there: foreign 1; a
+ * failed flash read: foreign 2, the stored kits unknown. Flash reads run beside the audio (storage_hw.c reads in
+ * 256-byte IRQ-off windows). */
 static unsigned bb_uk_bank_read(void){
     int n=flash_ok?st_load(BB_UK_OBJ,bb_session_memory.wire,sizeof bb_session_memory.wire):-1;
     bb_uk.foreign=(uint8_t)(n>=0&&(n!=(int)BB_UK_BANK_BYTES||memcmp(bb_session_memory.wire,"BBUB",4)));
+    if(n==-2)bb_uk.foreign=2;
     return n<0||bb_uk.foreign?0u:bb_uk_bank_decode(bb_session_memory.wire,bb_uk_bank4());
 }
 static void bb_uk_bank_names(unsigned used){
@@ -206,13 +208,14 @@ static void bb_uk_bank_names(unsigned used){
     for(unsigned i=0;i<BB_UK_SLOTS;i++)memcpy(bb_uk.name[i],bb_uk_bank4()[i].name,BB_UK_NAME);
 }
 static int bb_uk_store_request(void){
-    if(bb_uk.foreign){bb_session_message="USER SLOTS: OTHER DATA IN FLASH";return 0;}
+    if(bb_uk.foreign==1){bb_session_message="USER SLOTS: OTHER DATA IN FLASH";return 0;}
     if(!bb_session_request_ex(0,0,0))return 0;
     bb_session_job=4;bb_session_message=BB_TX(TX_STORING_USER_KIT);return 1;
 }
 /* Paused (bb_session_poll job 4): the draft into USER save_slot; the other slots kept as stored. */
 static const char *bb_uk_store_commit(void){
     unsigned s=bb_uk.save_slot&3u,used=bb_uk_bank_read();
+    if(bb_uk.foreign==2)return "STORE FAILED / KEPT AS DRAFT";   /* storing now would drop the other three kits */
     if(bb_uk.foreign)return "USER SLOTS: OTHER DATA IN FLASH";
     const bb_user_kit *slots[BB_UK_SLOTS];
     bb_uk_bank4()[s]=bb_uk.draft;used|=1u<<s;

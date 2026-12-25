@@ -37,3 +37,8 @@ cc -std=c11 -w -Ifirmware/src -Ifirmware/src/bb -Ifirmware/src/bb/x0x -Ibuild/ge
     -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=undefined,float-cast-overflow \
     tests/test_midi_backpressure.c firmware/src/bb/bb_core.c firmware/src/bb/bb_control.c -lm \
     -o build/host-tests/test_midi_backpressure && build/host-tests/test_midi_backpressure
+# The same for the four user kits, which share one object: a failed read must not drop the other three.
+sed -n '/^static unsigned bb_uk_bank_read/,/^#endif/p' firmware/src/bb_target_session.c | sed '$d' > build/host-tests/user_kit_store.inc
+cc -std=c11 -g -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=undefined,float-cast-overflow \
+    -ffunction-sections -Wl,--gc-sections -Ibuild/host-tests -Ifirmware/src -Ifirmware/src/bb tests/test_user_kit_read_fault.c firmware/src/bb/bb_user_kit.c firmware/src/bb/bb_wire.c firmware/src/bb/bb_crc32.c \
+    -o build/host-tests/test_user_kit_read_fault && build/host-tests/test_user_kit_read_fault

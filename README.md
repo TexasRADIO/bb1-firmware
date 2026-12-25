@@ -10,10 +10,18 @@ are the drums. See `RELEASE.md` for what changed.
 
 ## Build the application
 
-The current identity and output hashes are in `RELEASE-BUILD-PINS.json`.
-Use the active release pins:
+`main` holds fixes made after the 2.4 release and builds a different
+application from it. `MAIN-BUILD-PINS.json` has the output hash of `main`:
 
 ```sh
+JIELI_TOOLCHAIN=/absolute/path/to/toolchain python3 build23.py --pins MAIN-BUILD-PINS.json
+```
+
+To reproduce the released 2.4 exactly, check out the tag first. Its identity
+and output hashes are in `RELEASE-BUILD-PINS.json`:
+
+```sh
+git checkout v2.4
 JIELI_TOOLCHAIN=/absolute/path/to/toolchain python3 build23.py --pins RELEASE-BUILD-PINS.json
 ```
 
@@ -52,6 +60,8 @@ archive; it retains its own distribution terms.
 defines the exact tree-hash calculation. `BUILD-INPUTS.json` records the unchanged native source, compiler commands,
 recipes and generated inputs from the reproduced application, loader and FWSC.
 `python3 tools/release_manifests.py --check` verifies an extracted tree against both.
+All three describe the released 2.4, so run that check on the `v2.4` tag or the
+release archive; on `main` it reports the files changed since.
 Host tests are in `tests/` (`sh tests/run.sh`, any C11 compiler with the
 address sanitiser); `tests/emu` holds the browser-build scripts.
 Original firmware is GPL-3.0-only. See `LICENSE`, `LICENSING.md`,
