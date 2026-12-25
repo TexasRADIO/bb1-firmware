@@ -72,7 +72,7 @@ static int st_head(uint32_t obj, uint32_t copy, st_hdr_t *h)   /* commit record 
     if (obj >= OBJ_COUNT || copy > 1u)
         return -1;
     if (st_read(st_sector(obj, copy), h, sizeof *h))
-        return -1;
+        return -2;
     if (h->magic != ST_MAGIC || h->type != obj || h->slot != copy || h->len > ST_PAYLOAD_MAX ||
         h->hcrc != st_crc32(h, sizeof *h - 4u))
         return -1;
@@ -81,8 +81,8 @@ static int st_head(uint32_t obj, uint32_t copy, st_hdr_t *h)   /* commit record 
 
 static int st_body(uint32_t obj, uint32_t copy, const st_hdr_t *h)   /* payload -> st_buf, CRC ok: 0 */
 {
-    if (st_read(st_sector(obj, copy) + ST_PAYLOAD_OFF, st_buf, h->len) || st_crc32(st_buf, h->len) != h->crc)
-        return -1;
+    if (st_read(st_sector(obj, copy) + ST_PAYLOAD_OFF, st_buf, h->len)) return -2;
+    if (st_crc32(st_buf, h->len) != h->crc) return -1;
     return 0;
 }
 
@@ -92,31 +92,41 @@ static int st_body(uint32_t obj, uint32_t copy, const st_hdr_t *h)   /* payload 
 static int st_current(uint32_t obj, st_hdr_t *h)
 {
     st_hdr_t a, b;
-    int va = st_head(obj, 0, &a) == 0, vb = st_head(obj, 1, &b) == 0;
+    int ra = st_head(obj, 0, &a), rb = st_head(obj, 1, &b);
+    if (ra == -2 || rb == -2) return -2;
+    int va = ra == 0, vb = rb == 0;
     if (vb && (!va || (b.seq != a.seq && b.seq - a.seq < 0x80000000u))) {
-        if (st_body(obj, 1, &b) == 0) {
-            *h = b;
-            return 1;
-        }
+        int body = st_body(obj, 1, &b);
+        if (body == -2) return -2;
+        if (body == 0) { *h = b; return 1; }
         vb = 0;
     }
-    if (va && st_body(obj, 0, &a) == 0) {
-        *h = a;
-        return 0;
+    if (va) {
+        int body = st_body(obj, 0, &a);
+        if (body == -2) return -2;
+        if (body == 0) { *h = a; return 0; }
     }
-    if (vb && st_body(obj, 1, &b) == 0) {
-        *h = b;
-        return 1;
+    if (vb) {
+        int body = st_body(obj, 1, &b);
+        if (body == -2) return -2;
+        if (body == 0) { *h = b; return 1; }
     }
     return -1;
 }
 
-/* load the whole object into dst; returns its length, or -1 if it does not fit */
+/* load the whole object into dst; returns its length, -1 if there is no valid copy or it does not fit, -2 if the
+ * flash could not be read (what is stored is then unknown: not the same as empty) */
 static int st_load(uint32_t obj, void *dst, uint32_t max)
 {
     uint32_t i;
     st_hdr_t h;
-    if (obj >= OBJ_COUNT || st_current(obj, &h) < 0 || h.len > max)
+    int cur;
+    if (obj >= OBJ_COUNT)
+        return -1;
+    cur = st_current(obj, &h);
+    if (cur < 0)
+        return cur;
+    if (h.len > max)
         return -1;
     for (i = 0; i < h.len; i++)
         ((uint8_t *)dst)[i] = st_buf[i];
@@ -132,6 +142,7 @@ static int st_save_to(uint32_t obj, const void *src, uint32_t len, int to)
     if (obj >= OBJ_COUNT || len > ST_PAYLOAD_MAX || to > 1)
         return -1;
     cur = st_current(obj, &h);
+    if (cur == -2) return -7; /* never erase after an uncertain read */
     seq = cur < 0 ? 0u : h.seq;
     if (to < 0)
         to = cur == 0 ? 1 : 0;                        /* write the other copy */
